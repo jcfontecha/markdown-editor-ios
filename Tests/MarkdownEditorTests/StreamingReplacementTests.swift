@@ -70,6 +70,55 @@ final class StreamingReplacementTests: MarkdownTestCase {
         XCTAssertFalse(exported.contains("new"))
     }
 
+    func testDroppedReplacementSessionCancelsAndRestoresOriginalText() async throws {
+        _ = markdownEditor.loadMarkdown(MarkdownDocument(content: "original text"))
+        let before = try XCTUnwrap(markdownEditor.exportMarkdown().value?.content)
+
+        var session: ReplacementSession? = try markdownEditor.startReplacement(
+            findText: "original",
+            beforeContext: nil,
+            afterContext: nil
+        )
+        XCTAssertFalse(markdownEditor.textView.isEditable)
+
+        session?.append("new")
+        session = nil
+
+        await waitForSessionDeinitCleanup()
+
+        let exported = try XCTUnwrap(markdownEditor.exportMarkdown().value?.content)
+        XCTAssertEqual(exported, before)
+        XCTAssertTrue(markdownEditor.textView.isEditable)
+    }
+
+    func testFinishedReplacementSessionCanBeDroppedWithoutCancelingFinishedContent() async throws {
+        _ = markdownEditor.loadMarkdown(MarkdownDocument(content: "original text"))
+
+        var session: ReplacementSession? = try markdownEditor.startReplacement(
+            findText: "original",
+            beforeContext: nil,
+            afterContext: nil
+        )
+        XCTAssertFalse(markdownEditor.textView.isEditable)
+
+        session?.append("kept")
+        session?.finish()
+        XCTAssertEqual(session?.isActive, false)
+        XCTAssertTrue(markdownEditor.textView.isEditable)
+
+        let finished = try XCTUnwrap(markdownEditor.exportMarkdown().value?.content)
+        XCTAssertTrue(finished.contains("kept text"))
+        XCTAssertFalse(finished.contains("original text"))
+
+        session = nil
+
+        await waitForSessionDeinitCleanup()
+
+        let exported = try XCTUnwrap(markdownEditor.exportMarkdown().value?.content)
+        XCTAssertEqual(exported, finished)
+        XCTAssertTrue(markdownEditor.textView.isEditable)
+    }
+
     func testStartReplacement_throwsWhenSessionAlreadyActive() throws {
         try editor.update {
             guard let root = getActiveEditorState()?.getRootNode() else {
@@ -95,5 +144,14 @@ final class StreamingReplacementTests: MarkdownTestCase {
         }
 
         s1.cancel()
+    }
+
+    private func waitForSessionDeinitCleanup() async {
+        let cleanup = expectation(description: "session deinit cleanup")
+        Task { @MainActor in
+            await Task.yield()
+            cleanup.fulfill()
+        }
+        await fulfillment(of: [cleanup], timeout: 1.0)
     }
 }

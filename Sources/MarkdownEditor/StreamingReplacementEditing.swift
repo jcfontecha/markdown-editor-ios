@@ -34,9 +34,8 @@ public protocol MarkdownStreamingEditing: AnyObject {
     /// Starts a streaming replacement session over the best match for `findText`.
     ///
     /// The editor stays read-only until `finish()` or `cancel()` is called on the
-    /// returned session. Callers own the session lifetime and must call one of
-    /// them on every exit path — including stream failure — or the editor remains
-    /// locked.
+    /// returned session. Dropping an active session is equivalent to `cancel()`
+    /// and restores the original document.
     func startReplacement(
         findText: String,
         beforeContext: String?,
@@ -47,6 +46,7 @@ public protocol MarkdownStreamingEditing: AnyObject {
 /// Handle for one streaming replacement. The owning editor is read-only while
 /// the session is active; always end it with `finish()` (keep the streamed
 /// content, one undo step) or `cancel()` (restore the original document).
+/// Dropping an active session is equivalent to `cancel()`.
 @MainActor
 public final class ReplacementSession {
     private weak var owner: MarkdownStreamingEditingInternal?
@@ -55,6 +55,15 @@ public final class ReplacementSession {
     internal init(owner: MarkdownStreamingEditingInternal, token: UUID) {
         self.owner = owner
         self.token = token
+    }
+
+    deinit {
+        let token = token
+        guard let owner else { return }
+        Task { @MainActor [weak owner] in
+            guard let owner, owner.isReplacementSessionActive(token: token) else { return }
+            owner.cancelReplacement(token: token)
+        }
     }
 
     public var isActive: Bool {
@@ -83,15 +92,15 @@ public protocol MarkdownStreamingAppending: AnyObject {
     /// Starts a streaming append session at the end of the document.
     ///
     /// The editor stays read-only until `finish()` or `cancel()` is called on the
-    /// returned session. Callers own the session lifetime and must call one of
-    /// them on every exit path — including stream failure — or the editor remains
-    /// locked.
+    /// returned session. Dropping an active session is equivalent to `cancel()`
+    /// and restores the original document.
     func startAppend() throws -> AppendSession
 }
 
 /// Handle for one streaming append. The owning editor is read-only while the
 /// session is active; always end it with `finish()` (keep the streamed content,
-/// one undo step) or `cancel()` (restore the original document).
+/// one undo step) or `cancel()` (restore the original document). Dropping an
+/// active session is equivalent to `cancel()`.
 @MainActor
 public final class AppendSession {
     private weak var owner: MarkdownStreamingAppendingInternal?
@@ -100,6 +109,15 @@ public final class AppendSession {
     internal init(owner: MarkdownStreamingAppendingInternal, token: UUID) {
         self.owner = owner
         self.token = token
+    }
+
+    deinit {
+        let token = token
+        guard let owner else { return }
+        Task { @MainActor [weak owner] in
+            guard let owner, owner.isAppendSessionActive(token: token) else { return }
+            owner.cancelAppend(token: token)
+        }
     }
 
     public var isActive: Bool {
