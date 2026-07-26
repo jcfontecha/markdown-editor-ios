@@ -116,6 +116,13 @@ public class ZeroWidthSpaceFixPlugin: Plugin {
             guard let listItemKeyToFix else { return false }
 
             try editor.update {
+                let identityBefore = MarkdownBlockIdentity.captureRoot()
+                defer {
+                    try? MarkdownBlockIdentity.reconcileRoot(
+                        from: identityBefore,
+                        mode: .inheritReplacements
+                    )
+                }
                 guard let listItem: ListItemNode = getNodeByKey(key: listItemKeyToFix) else { return }
                 guard let listNode = listItem.getParent() as? ListNode else { return }
 

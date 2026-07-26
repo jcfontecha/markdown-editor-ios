@@ -1,14 +1,6 @@
 {
   "pins" : [
     {
-      "identity" : "lexical-ios",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/jcfontecha/lexical-ios.git",
-      "state" : {
-        "revision" : "1ac66f000fcb4cdbd508ba3b6c18ff67b748dd49"
-      }
-    },
-    {
       "identity" : "swift-cmark",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-cmark.git",
@@ -31,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/scinfu/SwiftSoup.git",
       "state" : {
-        "revision" : "49dcadd93161f4a44b4994d3a3e8de9f085aface",
-        "version" : "2.13.5"
+        "revision" : "8d6ad267714cac3ae747cefdd21f7a6665006e1f",
+        "version" : "2.13.7"
       }
     }
   ],

@@ -6,6 +6,138 @@ import LexicalLinkPlugin
 // MARK: - Markdown Import
 
 struct MarkdownImporter {
+
+    static func importBlocks(
+        _ document: MarkdownBlockDocument,
+        into editor: Editor,
+        afterRootRemoval: (() throws -> Void)? = nil
+    ) throws {
+        try validate(document)
+        let previousState = editor.getEditorState().clone(selection: nil)
+        var mutationError: Error?
+
+        do {
+            try editor.update {
+                do {
+                    guard let root = getRoot() else {
+                        throw LexicalError.invariantViolation("Could not get root node")
+                    }
+
+                    for child in root.getChildren() {
+                        try child.remove()
+                    }
+                    try afterRootRemoval?()
+
+                    for (index, block) in document.blocks.enumerated() {
+                        let nodes = makeStructuredNodes(for: block)
+                        guard nodes.count == 1, let node = nodes.first else {
+                            throw MarkdownEditorError.invalidBlockMarkdown(
+                                index: index,
+                                reason: "markdown must produce exactly one top-level block"
+                            )
+                        }
+                        _ = try MarkdownBlockIdentity.setID(block.id, on: node)
+                        try root.append([node])
+                    }
+
+                    if let last = root.getLastChild() as? ElementNode {
+                        _ = try last.selectEnd()
+                    }
+                } catch {
+                    mutationError = error
+                    try? editor.setEditorState(previousState)
+                }
+            }
+            if let mutationError {
+                throw mutationError
+            }
+        } catch {
+            try? editor.setEditorState(previousState)
+            throw error
+        }
+    }
+
+    private static func validate(_ document: MarkdownBlockDocument) throws {
+        guard !document.blocks.isEmpty else {
+            throw MarkdownEditorError.emptyBlockDocument
+        }
+
+        var ids: Set<MarkdownBlockID> = []
+        for (index, block) in document.blocks.enumerated() {
+            guard !block.id.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw MarkdownEditorError.emptyBlockID(index: index)
+            }
+            guard ids.insert(block.id).inserted else {
+                throw MarkdownEditorError.duplicateBlockID(block.id)
+            }
+            if block.blockType == .heading(level: .h6) {
+                throw MarkdownEditorError.invalidBlockMarkdown(
+                    index: index,
+                    reason: "heading level 6 is not supported"
+                )
+            }
+
+            let scratch = Editor.createHeadless(
+                editorConfig: EditorConfig(
+                    theme: Theme(),
+                    plugins: [ListPlugin(), LinkPlugin()]
+                )
+            )
+            try scratch.update {
+                guard let root = getRoot() else {
+                    throw LexicalError.invariantViolation("Could not get validation root node")
+                }
+                for child in root.getChildren() {
+                    try child.remove()
+                }
+                try root.append(makeStructuredNodes(for: block))
+            }
+
+            var parsedCount = 0
+            var actualType: MarkdownBlockType?
+            try scratch.read {
+                let parsedNodes = getRoot()?.getChildren() ?? []
+                parsedCount = parsedNodes.count
+                actualType = parsedNodes.first.flatMap(markdownBlockType(for:))
+            }
+            guard parsedCount == 1 else {
+                throw MarkdownEditorError.invalidBlockMarkdown(
+                    index: index,
+                    reason: "markdown must produce exactly one top-level block"
+                )
+            }
+            guard let actualType else {
+                throw MarkdownEditorError.invalidBlockMarkdown(
+                    index: index,
+                    reason: "markdown produced an unsupported top-level block"
+                )
+            }
+            guard actualType == block.blockType else {
+                throw MarkdownEditorError.blockTypeMismatch(
+                    index: index,
+                    expected: block.blockType,
+                    actual: actualType
+                )
+            }
+        }
+    }
+
+    private static func makeStructuredNodes(for block: MarkdownBlock) -> [Node] {
+        let trimmed = block.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        switch block.blockType {
+        case .paragraph where trimmed.isEmpty:
+            return [createParagraphNode()]
+        case .heading(let level)
+            where level != .h6
+                && trimmed == String(repeating: "#", count: level.rawValue):
+            return [createHeadingNode(headingTag: level.lexicalType)]
+        case .quote where trimmed == ">":
+            return [createQuoteNode()]
+        default:
+            return makeNodes(from: block.markdown)
+        }
+    }
     
     static func importMarkdown(_ markdown: String, into editor: Editor) throws {
         try editor.update {

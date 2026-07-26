@@ -16,6 +16,7 @@ final class MarkdownLexicalBridge {
 
     private weak var editor: Editor?
     private let logger: MarkdownCommandLogger?
+    private(set) var structuredExportCount = 0
 
     init(logger: MarkdownCommandLogger? = nil) {
         self.logger = logger
@@ -128,6 +129,11 @@ final class MarkdownLexicalBridge {
         do {
             try editor.update {
                 guard let selection = try? getSelection() as? RangeSelection else { return }
+                let identityBefore = MarkdownBlockIdentity.captureRoot()
+                let sourceID = Self.firstSelectedBlockID(
+                    selection: selection,
+                    snapshot: identityBefore
+                )
 
                 let currentType = Self.blockTypeAtSelection()
 
@@ -160,6 +166,18 @@ final class MarkdownLexicalBridge {
                 case .orderedList:
                     editor.dispatchCommand(type: .insertOrderedList)
                 }
+
+                if let sourceID,
+                   let currentSelection = try? getSelection() as? RangeSelection,
+                   let anchorNode = try? currentSelection.anchor.getNode(),
+                   let destination = try? anchorNode.getTopLevelElementOrThrow() {
+                    _ = try MarkdownBlockIdentity.setID(sourceID, on: destination)
+                }
+
+                try MarkdownBlockIdentity.reconcileRoot(
+                    from: identityBefore,
+                    mode: .inheritReplacements
+                )
 
                 // Keep selection anchored in the transformed block so repeated toggles can detect current type.
                 if shouldPreserveCaret, let root = getRoot(), root.getChildrenSize() > 0 {
@@ -206,6 +224,7 @@ final class MarkdownLexicalBridge {
         do {
             try editor.update {
                 guard let selection = try? getSelection() as? RangeSelection else { return }
+                let identityBefore = MarkdownBlockIdentity.captureRoot()
 
                 // Determine list item at selection and whether at start
                 let anchor = selection.anchor
@@ -227,12 +246,20 @@ final class MarkdownLexicalBridge {
 
                     if listItem.isEffectivelyEmpty() && isAtStart {
                         setBlocksType(selection: selection) { createParagraphNode() }
+                        try MarkdownBlockIdentity.reconcileRoot(
+                            from: identityBefore,
+                            mode: .inheritReplacements
+                        )
                         return
                     }
                 }
 
                 // Normal backspace behavior
                 try? selection.deleteCharacter(isBackwards: true)
+                try MarkdownBlockIdentity.reconcileRoot(
+                    from: identityBefore,
+                    mode: .inheritReplacements
+                )
             }
         } catch {
             logger?.logOperationComplete("Smart Backspace", afterState: nil, success: false)
@@ -272,7 +299,59 @@ final class MarkdownLexicalBridge {
         }
     }
 
+    func exportBlocks(metadata: DocumentMetadata) -> Result<MarkdownBlockDocument, MarkdownEditorError> {
+        guard let editor else { return .failure(.editorStateCorrupted) }
+        structuredExportCount += 1
+
+        do {
+            var blocks: [MarkdownBlock] = []
+            try editor.read {
+                guard let root = getRoot() else {
+                    throw MarkdownEditorError.editorStateCorrupted
+                }
+
+                var seenIDs: Set<MarkdownBlockID> = []
+                for (index, node) in root.getChildren().enumerated() {
+                    guard let id = MarkdownBlockIdentity.id(for: node) else {
+                        throw MarkdownEditorError.missingBlockID(index: index)
+                    }
+                    guard seenIDs.insert(id).inserted else {
+                        throw MarkdownEditorError.duplicateBlockID(id)
+                    }
+                    guard let blockType = markdownBlockType(for: node) else {
+                        throw MarkdownEditorError.unsupportedRootBlock(index: index)
+                    }
+
+                    let markdown = try LexicalMarkdown.generateMarkdown(from: node)
+                        .replacingOccurrences(of: emptyTextCaretAnchor, with: "")
+                    blocks.append(MarkdownBlock(
+                        id: id,
+                        blockType: blockType,
+                        markdown: markdown
+                    ))
+                }
+            }
+            return .success(MarkdownBlockDocument(blocks: blocks, metadata: metadata))
+        } catch let error as MarkdownEditorError {
+            return .failure(error)
+        } catch {
+            return .failure(.serializationFailed)
+        }
+    }
+
     // MARK: - Selection Inspection (must run inside editor.read/update)
+
+    private static func firstSelectedBlockID(
+        selection: RangeSelection,
+        snapshot: MarkdownRootIdentitySnapshot
+    ) -> MarkdownBlockID? {
+        let selectedTopLevelKeys = Set(
+            (try? selection.getNodes())?.compactMap { node in
+                try? node.getTopLevelElementOrThrow().key
+            } ?? []
+        )
+        return snapshot.entries.first { selectedTopLevelKeys.contains($0.key) }?.id
+    }
 
     private static func blockTypeAtSelection() -> MarkdownBlockType {
         guard let selection = try? getSelection() as? RangeSelection,

@@ -138,6 +138,13 @@ public enum MarkdownEditorError: LocalizedError {
     case serializationFailed
     case editorStateCorrupted
     case unsupportedFeature(String)
+    case emptyBlockDocument
+    case emptyBlockID(index: Int)
+    case duplicateBlockID(MarkdownBlockID)
+    case invalidBlockMarkdown(index: Int, reason: String)
+    case blockTypeMismatch(index: Int, expected: MarkdownBlockType, actual: MarkdownBlockType)
+    case missingBlockID(index: Int)
+    case unsupportedRootBlock(index: Int)
     
     public var errorDescription: String? {
         switch self {
@@ -149,6 +156,20 @@ public enum MarkdownEditorError: LocalizedError {
             return "Editor state is corrupted"
         case .unsupportedFeature(let feature):
             return "Unsupported feature: \(feature)"
+        case .emptyBlockDocument:
+            return "A block document must contain at least one block"
+        case .emptyBlockID(let index):
+            return "Block \(index) has an empty ID"
+        case .duplicateBlockID(let id):
+            return "Duplicate block ID: \(id.rawValue)"
+        case .invalidBlockMarkdown(let index, let reason):
+            return "Block \(index) is invalid: \(reason)"
+        case .blockTypeMismatch(let index, let expected, let actual):
+            return "Block \(index) declares \(expected) but parses as \(actual)"
+        case .missingBlockID(let index):
+            return "Block \(index) has no durable ID"
+        case .unsupportedRootBlock(let index):
+            return "Root block \(index) cannot be exported as Markdown"
         }
     }
 }
@@ -193,7 +214,7 @@ public struct EditorBehavior {
 
 // MARK: - Formatting Types
 
-public enum MarkdownBlockType: Equatable, Hashable {
+public enum MarkdownBlockType: Equatable, Hashable, Sendable {
     case paragraph
     case heading(level: HeadingLevel)
     case codeBlock
@@ -201,7 +222,7 @@ public enum MarkdownBlockType: Equatable, Hashable {
     case unorderedList
     case orderedList
     
-    public enum HeadingLevel: Int, CaseIterable {
+    public enum HeadingLevel: Int, CaseIterable, Sendable {
         case h1 = 1, h2, h3, h4, h5, h6
         
         var lexicalType: HeadingTagType {
@@ -224,6 +245,78 @@ public enum MarkdownBlockType: Equatable, Hashable {
             case .h5: return "Heading 5"
             case .h6: return "Heading 6"
             }
+        }
+    }
+}
+
+extension MarkdownBlockType.HeadingLevel: Codable {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let rawValue = try container.decode(String.self)
+        guard let value = Self.allCases.first(where: { "h\($0.rawValue)" == rawValue }) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Expected a heading level from h1 through h6"
+            )
+        }
+        self = value
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode("h\(rawValue)")
+    }
+}
+
+extension MarkdownBlockType: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case level
+    }
+
+    private enum Tag: String, Codable {
+        case paragraph
+        case heading
+        case codeBlock
+        case quote
+        case unorderedList
+        case orderedList
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Tag.self, forKey: .type) {
+        case .paragraph:
+            self = .paragraph
+        case .heading:
+            self = .heading(level: try container.decode(HeadingLevel.self, forKey: .level))
+        case .codeBlock:
+            self = .codeBlock
+        case .quote:
+            self = .quote
+        case .unorderedList:
+            self = .unorderedList
+        case .orderedList:
+            self = .orderedList
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .paragraph:
+            try container.encode(Tag.paragraph, forKey: .type)
+        case .heading(let level):
+            try container.encode(Tag.heading, forKey: .type)
+            try container.encode(level, forKey: .level)
+        case .codeBlock:
+            try container.encode(Tag.codeBlock, forKey: .type)
+        case .quote:
+            try container.encode(Tag.quote, forKey: .type)
+        case .unorderedList:
+            try container.encode(Tag.unorderedList, forKey: .type)
+        case .orderedList:
+            try container.encode(Tag.orderedList, forKey: .type)
         }
     }
 }

@@ -13,7 +13,7 @@ public struct MarkdownDocument {
 }
 
 /// Metadata associated with a markdown document
-public struct DocumentMetadata: Equatable {
+public struct DocumentMetadata: Equatable, Codable, Sendable {
     public let createdAt: Date
     public let modifiedAt: Date
     public let version: String
@@ -26,4 +26,3 @@ public struct DocumentMetadata: Equatable {
 
     public static let `default` = DocumentMetadata()
 }
-

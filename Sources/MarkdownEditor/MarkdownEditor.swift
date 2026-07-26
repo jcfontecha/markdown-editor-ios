@@ -50,6 +50,15 @@ public final class MarkdownEditorContentView: UIView {
 
     // Test hook for driving editor commands deterministically in unit tests.
     internal var editorForTesting: Editor { lexicalView.editor }
+    internal var blockStructureTraversalCountForTesting: Int {
+        identityCoordinator.descriptorTraversalCount
+    }
+    internal var blockStructurePublishCountForTesting: Int {
+        identityCoordinator.publishCount
+    }
+    internal var structuredExportCountForTesting: Int {
+        bridge.structuredExportCount
+    }
     
     /// Input accessory view for this editor
     public override var inputAccessoryView: UIView? {
@@ -67,6 +76,7 @@ public final class MarkdownEditorContentView: UIView {
     
     // Lexical-facing operations bridge
     private let bridge: MarkdownLexicalBridge
+    private let identityCoordinator: MarkdownBlockIdentityCoordinator
     
     // Command handlers for cleanup
     private var commandHandlers: [Editor.RemovalHandler] = []
@@ -86,8 +96,10 @@ public final class MarkdownEditorContentView: UIView {
     private var lastHistoryChangeAt: Date?
     private static let maxHistoryEntries = 200
     private static let historyMergeDelay: TimeInterval = 0.75
-    private var cachedExportDocument: MarkdownDocument?
+    private var cachedMarkdownExport: Result<MarkdownDocument, MarkdownEditorError>?
+    private var cachedBlockExport: Result<MarkdownBlockDocument, MarkdownEditorError>?
     private var cachedExportIsDirty = true
+    private var documentMetadata: DocumentMetadata = .default
     private var pendingDeferredUpdateWork = false
 
     private var isProgrammaticLoad = false
@@ -120,6 +132,7 @@ public final class MarkdownEditorContentView: UIView {
             editorConfig: editorConfig,
             featureFlags: FeatureFlags()
         )
+        self.identityCoordinator = MarkdownBlockIdentityCoordinator(editor: self.lexicalView.editor)
         
         super.init(frame: .zero)
         setupContentView()
@@ -189,6 +202,31 @@ public final class MarkdownEditorContentView: UIView {
         return loadMarkdownInternal(document, resetHistory: true)
     }
 
+    public func loadBlocks(_ document: MarkdownBlockDocument) -> MarkdownEditorResult<Void> {
+        let wasProgrammaticLoad = isProgrammaticLoad
+        isProgrammaticLoad = true
+        defer { isProgrammaticLoad = wasProgrammaticLoad }
+
+        do {
+            try MarkdownImporter.importBlocks(document, into: lexicalView.editor)
+        } catch let error as MarkdownEditorError {
+            return .failure(error)
+        } catch {
+            return .failure(.invalidMarkdown(error.localizedDescription))
+        }
+
+        documentMetadata = document.metadata
+        canonicalizeSingleEmptyRootBlockIfNeeded()
+        syncNativeSelectionToLexicalSelection()
+        lexicalView.showPlaceholderText()
+        undoStack.removeAll()
+        redoStack.removeAll()
+        lastHistoryChangeAt = nil
+        markExportDirty()
+        lastHistoryMarkdown = exportMarkdownForHistory()
+        return .success(())
+    }
+
     private func loadMarkdownInternal(
         _ document: MarkdownDocument,
         resetHistory: Bool
@@ -202,6 +240,7 @@ public final class MarkdownEditorContentView: UIView {
         } catch {
             return .failure(.invalidMarkdown(error.localizedDescription))
         }
+        documentMetadata = document.metadata
 
         // If document is empty and startWithTitle is enabled, apply H1 formatting
         if document.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -246,18 +285,29 @@ public final class MarkdownEditorContentView: UIView {
     }
     
     public func exportMarkdown() -> MarkdownEditorResult<MarkdownDocument> {
-        if !cachedExportIsDirty, let cachedExportDocument {
-            return .success(cachedExportDocument)
-        }
-
-        switch bridge.exportDocument() {
+        switch currentMarkdownExport() {
         case .success(let document):
-            cachedExportDocument = document
-            cachedExportIsDirty = false
             return .success(document)
         case .failure(let error):
             return .failure(error)
         }
+    }
+
+    public func exportBlocks() -> MarkdownEditorResult<MarkdownBlockDocument> {
+        identityCoordinator.activateStructureTracking()
+        switch currentBlockExport() {
+        case .success(let document):
+            return .success(document)
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
+
+    @MainActor
+    public func observeBlockStructure(
+        _ observer: @escaping (MarkdownBlockStructureChange) -> Void
+    ) -> MarkdownEditorObservation {
+        identityCoordinator.observe(observer)
     }
     
     public func applyFormatting(_ formatting: InlineFormatting) {
@@ -327,6 +377,7 @@ public final class MarkdownEditorContentView: UIView {
         var didTransform = false
 
         try? lexicalView.editor.update {
+            let identityBefore = MarkdownBlockIdentity.captureRoot()
             guard let selection = try? getSelection() as? RangeSelection,
                   selection.isCollapsed(),
                   let selectedNode = try? selection.anchor.getNode() else { return }
@@ -364,6 +415,10 @@ public final class MarkdownEditorContentView: UIView {
             try? replacement.append([anchor])
             let point = Point(key: anchor.key, offset: 0, type: .text)
             try? setSelection(RangeSelection(anchor: point, focus: point, format: selection.format))
+            try? MarkdownBlockIdentity.reconcileRoot(
+                from: identityBefore,
+                mode: .inheritReplacements
+            )
             didTransform = true
         }
 
@@ -624,7 +679,30 @@ public final class MarkdownEditorContentView: UIView {
 
     private func markExportDirty() {
         cachedExportIsDirty = true
-        cachedExportDocument = nil
+        cachedMarkdownExport = nil
+        cachedBlockExport = nil
+    }
+
+    private func currentMarkdownExport() -> Result<MarkdownDocument, MarkdownEditorError> {
+        if !cachedExportIsDirty, let cachedMarkdownExport {
+            return cachedMarkdownExport
+        }
+
+        let result = bridge.exportDocument()
+        cachedMarkdownExport = result
+        cachedExportIsDirty = false
+        return result
+    }
+
+    private func currentBlockExport() -> Result<MarkdownBlockDocument, MarkdownEditorError> {
+        if !cachedExportIsDirty, let cachedBlockExport {
+            return cachedBlockExport
+        }
+
+        let result = bridge.exportBlocks(metadata: documentMetadata)
+        cachedBlockExport = result
+        cachedExportIsDirty = false
+        return result
     }
 
     private func didContentChange(
@@ -750,14 +828,23 @@ public final class MarkdownEditorContentView: UIView {
             },
             priority: .High
         )
+
+        let paragraphHandler = lexicalView.editor.registerCommand(
+            type: .insertParagraph,
+            listener: { [weak self] _ in
+                guard let self else { return false }
+                self.insertParagraphAndAnchorEmptyBlock()
+                return true
+            },
+            priority: .High
+        )
         
         // Register smart Backspace handler by intercepting deleteCharacter command
         let backspaceHandler = lexicalView.editor.registerCommand(
             type: .deleteCharacter,
             listener: { [weak self] payload in
                 guard let self = self,
-                      let isBackwards = payload as? Bool,
-                      isBackwards else { return false }
+                      let isBackwards = payload as? Bool else { return false }
                 
                 logger.logSimpleEvent("BACKSPACE_DETECTED", details: "Backspace key pressed via deleteCharacter")
                 
@@ -770,7 +857,7 @@ public final class MarkdownEditorContentView: UIView {
                 let isLineEmpty = self.isCurrentLineEmpty()
                 let isAtLineStart = self.isCursorAtLineStart()
 
-                if isInList && isLineEmpty && isAtLineStart {
+                if isBackwards && isInList && isLineEmpty && isAtLineStart {
                     logger.logSimpleEvent("BACKSPACE", details: "List context: handling empty item backspace via smart command")
 
                     if self.bridge.performSmartBackspace() {
@@ -785,7 +872,12 @@ public final class MarkdownEditorContentView: UIView {
                 }
 
                 guard let selection = try? getSelection() as? RangeSelection else { return false }
-                try? selection.deleteCharacter(isBackwards: true)
+                let identityBefore = MarkdownBlockIdentity.captureRoot()
+                try? selection.deleteCharacter(isBackwards: isBackwards)
+                try? MarkdownBlockIdentity.reconcileRoot(
+                    from: identityBefore,
+                    mode: .inheritReplacements
+                )
                 self.anchorSelectedEmptyBlockIfNeededWithinCurrentUpdate()
                 return true
             },
@@ -814,6 +906,7 @@ public final class MarkdownEditorContentView: UIView {
         // Store handlers for cleanup
         commandHandlers.append(enterHandler)
         commandHandlers.append(pasteHandler)
+        commandHandlers.append(paragraphHandler)
         commandHandlers.append(backspaceHandler)
         commandHandlers.append(selectionChangeHandler)
     }
@@ -821,7 +914,12 @@ public final class MarkdownEditorContentView: UIView {
     private func insertParagraphAndAnchorEmptyBlock() {
         try? lexicalView.editor.update {
             guard let selection = try? getSelection() as? RangeSelection else { return }
+            let identityBefore = MarkdownBlockIdentity.captureRoot()
             try? selection.insertParagraph()
+            try? MarkdownBlockIdentity.reconcileRoot(
+                from: identityBefore,
+                mode: .inheritReplacements
+            )
             self.anchorSelectedEmptyBlockIfNeededWithinCurrentUpdate()
         }
         lexicalView.editor.dispatchCommand(type: .selectionChange)
@@ -947,10 +1045,17 @@ public final class MarkdownEditorContentView: UIView {
         do {
             try lexicalView.editor.update {
                 guard let selection = try? getSelection() as? RangeSelection else { return }
+                let identityBefore = MarkdownBlockIdentity.captureRoot()
                 if selection.isCollapsed(), self.shouldInsertMarkdownPasteAsBlocks(text) {
                     didInsert = try self.insertMarkdownPasteBlocks(nodes, at: selection)
                 } else {
                     didInsert = try selection.insertNodes(nodes: nodes, selectStart: false)
+                }
+                if didInsert {
+                    try MarkdownBlockIdentity.reconcileRoot(
+                        from: identityBefore,
+                        mode: .freshInsertions
+                    )
                 }
             }
         } catch {
@@ -1015,7 +1120,8 @@ public final class MarkdownEditorContentView: UIView {
         }
 
         var insertionTarget: Node
-        if topLevel.isEmpty(), let first = nodes.first {
+        if isTextContentEmptyIgnoringEmptyInvisibles(topLevel.getTextContent()),
+           let first = nodes.first {
             _ = try topLevel.replace(replaceWith: first)
             insertionTarget = first
             for node in nodes.dropFirst() {
@@ -1284,6 +1390,7 @@ public final class MarkdownEditorContentView: UIView {
             try lexicalView.editor.update {
                 guard let selection = try? getSelection() as? RangeSelection else { return }
                 guard selection.isCollapsed() else { return }
+                let identityBefore = MarkdownBlockIdentity.captureRoot()
 
                 guard let textNode: TextNode = getNodeByKey(key: planned.textNodeKey),
                       let paragraph = textNode.getParent() as? ParagraphNode,
@@ -1304,6 +1411,10 @@ public final class MarkdownEditorContentView: UIView {
                     try heading.append([textAnchor])
                     let anchor = Point(key: textAnchor.key, offset: 0, type: .text)
                     try setSelection(RangeSelection(anchor: anchor, focus: anchor, format: selection.format))
+                    try MarkdownBlockIdentity.reconcileRoot(
+                        from: identityBefore,
+                        mode: .inheritReplacements
+                    )
                     return
 
                 case .list(let kind, _, let plannedStart, _):
@@ -1349,6 +1460,11 @@ public final class MarkdownEditorContentView: UIView {
                         selectZWSP()
                     }
                 }
+
+                try MarkdownBlockIdentity.reconcileRoot(
+                    from: identityBefore,
+                    mode: .inheritReplacements
+                )
             }
         } catch {
             isApplyingUndoRedo = true
@@ -2180,6 +2296,16 @@ public final class MarkdownEditorView: UIView {
     public var textView: UITextView {
         return contentView.textView
     }
+
+    internal var blockStructureTraversalCountForTesting: Int {
+        contentView.blockStructureTraversalCountForTesting
+    }
+    internal var blockStructurePublishCountForTesting: Int {
+        contentView.blockStructurePublishCountForTesting
+    }
+    internal var structuredExportCountForTesting: Int {
+        contentView.structuredExportCountForTesting
+    }
     
     /// Input accessory view for this editor
     public override var inputAccessoryView: UIView? {
@@ -2225,9 +2351,24 @@ public final class MarkdownEditorView: UIView {
     public func loadMarkdown(_ document: MarkdownDocument) -> MarkdownEditorResult<Void> {
         return contentView.loadMarkdown(document)
     }
+
+    public func loadBlocks(_ document: MarkdownBlockDocument) -> MarkdownEditorResult<Void> {
+        contentView.loadBlocks(document)
+    }
     
     public func exportMarkdown() -> MarkdownEditorResult<MarkdownDocument> {
         return contentView.exportMarkdown()
+    }
+
+    public func exportBlocks() -> MarkdownEditorResult<MarkdownBlockDocument> {
+        contentView.exportBlocks()
+    }
+
+    @MainActor
+    public func observeBlockStructure(
+        _ observer: @escaping (MarkdownBlockStructureChange) -> Void
+    ) -> MarkdownEditorObservation {
+        contentView.observeBlockStructure(observer)
     }
     
     public func applyFormatting(_ formatting: InlineFormatting) {
@@ -2354,7 +2495,13 @@ extension MarkdownEditorView: MarkdownStreamingAppending {
 public protocol MarkdownEditorInterface: AnyObject {
     var textView: UITextView { get }
     func loadMarkdown(_ document: MarkdownDocument) -> MarkdownEditorResult<Void>
+    func loadBlocks(_ document: MarkdownBlockDocument) -> MarkdownEditorResult<Void>
     func exportMarkdown() -> MarkdownEditorResult<MarkdownDocument>
+    func exportBlocks() -> MarkdownEditorResult<MarkdownBlockDocument>
+    @MainActor
+    func observeBlockStructure(
+        _ observer: @escaping (MarkdownBlockStructureChange) -> Void
+    ) -> MarkdownEditorObservation
     func applyFormatting(_ formatting: InlineFormatting)
     func setBlockType(_ blockType: MarkdownBlockType)
     func getCurrentFormatting() -> InlineFormatting
