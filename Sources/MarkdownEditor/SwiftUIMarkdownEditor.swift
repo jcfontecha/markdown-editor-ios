@@ -26,6 +26,9 @@ public struct MarkdownEditor: View {
 
     /// Optional binding to track editing state
     @Binding private var isEditing: Bool
+
+    /// An optional externally owned block-layout façade.
+    public let blockLayout: MarkdownEditorLayout?
     
     // MARK: - Initialization
     
@@ -42,7 +45,8 @@ public struct MarkdownEditor: View {
         placeholderText: String? = nil,
         isScrollEnabled: Bool = true,
         contentInsets: UIEdgeInsets = .zero,
-        isEditing: Binding<Bool> = .constant(false)
+        isEditing: Binding<Bool> = .constant(false),
+        blockLayout: MarkdownEditorLayout? = nil
     ) {
         self._text = text
         self.configuration = configuration
@@ -50,6 +54,7 @@ public struct MarkdownEditor: View {
         self.isScrollEnabled = isScrollEnabled
         self.contentInsets = contentInsets
         self._isEditing = isEditing
+        self.blockLayout = blockLayout
     }
     
     // MARK: - Body
@@ -61,7 +66,8 @@ public struct MarkdownEditor: View {
             placeholderText: placeholderText,
             isScrollEnabled: isScrollEnabled,
             contentInsets: contentInsets,
-            isEditing: $isEditing
+            isEditing: $isEditing,
+            blockLayout: blockLayout
         )
     }
 }
@@ -76,6 +82,7 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
     let isScrollEnabled: Bool
     let contentInsets: UIEdgeInsets
     @Binding var isEditing: Bool
+    let blockLayout: MarkdownEditorLayout?
     
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -84,7 +91,10 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         if isScrollEnabled {
             // Use the wrapper with built-in scroll management
-            let editor = MarkdownEditorView(configuration: configuration)
+            let editor = MarkdownEditorView(
+                configuration: configuration,
+                blockLayout: blockLayout
+            )
             editor.placeholderText = placeholderText
             editor.delegate = context.coordinator
             editor.accessibilityIdentifier = "markdown-editor"
@@ -105,7 +115,10 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
             return editor
         } else {
             // Use content-only view for flexible embedding
-            let contentView = MarkdownEditorContentView(configuration: configuration)
+            let contentView = MarkdownEditorContentView(
+                configuration: configuration,
+                blockLayout: blockLayout
+            )
             contentView.placeholderText = placeholderText
             contentView.delegate = context.coordinator
             contentView.accessibilityIdentifier = "markdown-editor"
@@ -210,6 +223,7 @@ public extension MarkdownEditor {
         isScrollEnabled: Bool = true,
         contentInsets: UIEdgeInsets = .zero,
         isEditing: Binding<Bool> = .constant(false),
+        blockLayout: MarkdownEditorLayout? = nil,
         @ConfigurationBuilder configuration: () -> MarkdownEditorConfiguration
     ) {
         self.init(
@@ -218,7 +232,8 @@ public extension MarkdownEditor {
             placeholderText: placeholderText,
             isScrollEnabled: isScrollEnabled,
             contentInsets: contentInsets,
-            isEditing: isEditing
+            isEditing: isEditing,
+            blockLayout: blockLayout
         )
     }
 }

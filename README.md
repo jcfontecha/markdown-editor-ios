@@ -21,6 +21,7 @@ Lexical is the single source of truth; a thin internal bridge owns formatting, b
 - 🧱 Optional SwiftUI wrapper with UIKit implementation under the hood
 - 🎨 Theme system with spacing and typography customization
 - 📚 Built-in list and block styling presets
+- 📐 Stable top-level block IDs and row geometry for companion interfaces
 - 🧠 Structured command and logging infrastructure
 - ✂️ Streaming replacement helpers for LLM-style text updates
 - 🧪 Swift Testing + XCTest coverage in the demo test target
@@ -119,6 +120,7 @@ For a content-only UIKit surface (no internal scroll container), use:
 
 - `MarkdownEditorView`: Full-screen iOS text editor component
 - `MarkdownEditorContentView`: Embeddable content view when you manage scrolling yourself
+- `MarkdownEditorLayout`: Lexical-free block identity, geometry, observation, and minimum-height façade
 - `MarkdownCommandBar`: Optional glass keyboard command bar for format actions
 - `ZeroWidthSpaceFixPlugin`: Internal list-editing resilience
 - `StreamingTextSmoother`: Streaming cadence helper for incremental text replacement
@@ -205,6 +207,42 @@ let blockType = editor.getCurrentBlockType()
 editor.undo()
 editor.redo()
 ```
+
+### Structured blocks and companion layout
+
+Use `MarkdownBlockDocument` when an integration needs durable identity for
+top-level blocks. Its IDs survive live editing, block conversion, undo/redo,
+and structured load/export.
+
+```swift
+let layout = MarkdownEditorLayout()
+
+let editor = MarkdownEditor(
+    text: $markdown,
+    isScrollEnabled: false,
+    blockLayout: layout
+)
+
+let observation = layout.observe { rows in
+    for row in rows {
+        // row.id, row.blockType, row.textRange, and row.rect
+    }
+}
+
+_ = layout.setMinimumHeight(96, for: blockID)
+```
+
+`MarkdownEditorView` and `MarkdownEditorContentView` each expose the same
+façade through `blockLayout`. Rows are direct root children in document order;
+a whole list is one row. Their rectangles form a contiguous, non-overlapping
+vertical partition and update after edits, wrapping, inset, width, and layout
+changes. `setMinimumHeight(_:for:)` owns the extra bottom padding it derives,
+so repeating the same measure → pad → remeasure cycle converges.
+
+Block identity has one intentional persistence boundary: IDs survive live
+editing, history, and `MarkdownBlockDocument` structured load/export, but
+plain Markdown has nowhere to carry them. Exporting to a Markdown string and
+loading that string again mints new IDs.
 
 ### Delegate
 

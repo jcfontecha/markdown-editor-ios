@@ -158,10 +158,22 @@ enum MarkdownBlockIdentity {
 
 @MainActor
 final class MarkdownBlockIdentityCoordinator {
+    struct LayoutEntry {
+        let descriptor: MarkdownBlockDescriptor
+        let nodeKey: NodeKey
+    }
+
+    private struct StructureEntry: Equatable {
+        let nodeKey: NodeKey
+        let blockType: MarkdownBlockType?
+    }
+
     private weak var editor: Editor?
     private var removals: [Editor.RemovalHandler] = []
     private var observers: [UUID: (MarkdownBlockStructureChange) -> Void] = [:]
     private var descriptors: [MarkdownBlockDescriptor] = []
+    private(set) var layoutEntries: [LayoutEntry] = []
+    private var structure: [StructureEntry] = []
     private var generation: UInt64 = 0
     private var isStructureTrackingActive = false
     private(set) var descriptorTraversalCount = 0
@@ -231,6 +243,7 @@ final class MarkdownBlockIdentityCoordinator {
 
     private func publishIfChanged() {
         guard isStructureTrackingActive else { return }
+        guard readStructure() != structure else { return }
         let current = readDescriptors()
         guard current != descriptors else { return }
         publishCount += 1
@@ -249,14 +262,41 @@ final class MarkdownBlockIdentityCoordinator {
     private func readDescriptors() -> [MarkdownBlockDescriptor] {
         descriptorTraversalCount += 1
         guard let editor else { return [] }
-        var result: [MarkdownBlockDescriptor] = []
+        var entries: [LayoutEntry] = []
+        var currentStructure: [StructureEntry] = []
         try? editor.read {
-            result = getRoot()?.getChildren().compactMap { node in
+            let children = getRoot()?.getChildren() ?? []
+            currentStructure = children.map {
+                StructureEntry(
+                    nodeKey: $0.key,
+                    blockType: markdownBlockType(for: $0)
+                )
+            }
+            entries = children.compactMap { node in
                 guard let id = MarkdownBlockIdentity.id(for: node),
                       let blockType = markdownBlockType(for: node) else {
                     return nil
                 }
-                return MarkdownBlockDescriptor(id: id, blockType: blockType)
+                return LayoutEntry(
+                    descriptor: MarkdownBlockDescriptor(id: id, blockType: blockType),
+                    nodeKey: node.key
+                )
+            }
+        }
+        layoutEntries = entries
+        structure = currentStructure
+        return entries.map(\.descriptor)
+    }
+
+    private func readStructure() -> [StructureEntry] {
+        guard let editor else { return [] }
+        var result: [StructureEntry] = []
+        try? editor.read {
+            result = getRoot()?.getChildren().map {
+                StructureEntry(
+                    nodeKey: $0.key,
+                    blockType: markdownBlockType(for: $0)
+                )
             } ?? []
         }
         return result

@@ -12,6 +12,8 @@ MarkdownEditorView (UIKit)                SwiftUIMarkdownEditor / MarkdownEditor
         └── MarkdownEditorContentView
               ├── LexicalView (Lexical engine: nodes, selection, rendering)
               ├── MarkdownLexicalBridge (internal service)
+              ├── MarkdownBlockIdentityCoordinator (root identity + structure cache)
+              ├── MarkdownEditorLayout (public block-layout façade)
               ├── MarkdownImporter (markdown → Lexical nodes)
               ├── ZeroWidthSpaceFixPlugin (list editing)
               ├── MarkdownCommandBar (keyboard accessory, iOS 26 glass)
@@ -44,6 +46,39 @@ Empty blocks that must stay selectable (list items, freshly converted headings, 
 
 Snapshot-based: cloned `EditorState` stacks (max 200) with markdown-fingerprint grouping (0.75s merge window). Streaming sessions and paste commit one undo step each. Programmatic restores run under reentrancy flags so the history recorder only advances its baseline.
 
+### Block identity and layout
+
+`MarkdownBlockID` is persistent NodeState on each direct root child. The
+identity coordinator assigns and reconciles IDs during structural edits and
+caches the ordered `(ID, block type, node key)` join. Layout passes reuse that
+cache and issue one batched Lexical geometry query; they do not decode NodeState
+once per block.
+
+`MarkdownEditorLayout` is the public boundary. It exposes only
+`MarkdownBlockID`, `MarkdownBlockType`, `NSRange`, and `CGRect`—never `Editor`,
+`NodeKey`, or other Lexical types. `MarkdownEditorView` and
+`MarkdownEditorContentView` each publish it as `blockLayout`; SwiftUI callers
+may supply an externally owned instance.
+
+The façade converts ordered root geometry into contiguous, non-overlapping row
+rectangles. A list is one top-level row regardless of item count. Its
+minimum-height setter subtracts the previously derived bottom padding from the
+measured row, then derives the new padding:
+
+```text
+base height = measured row height - previous derived padding
+new padding = max(0, requested minimum - base height)
+```
+
+This makes companion measurement converge instead of alternating between
+padded and unpadded heights.
+
+Identity persists through live edits, semantic block conversion, undo/redo,
+and `MarkdownBlockDocument` structured load/export. Plain Markdown cannot
+encode IDs, so a string export/import round-trip intentionally creates new
+ones. Consumers that persist block-linked data must persist the structured
+document, not infer identity from Markdown text or row index.
+
 ## Dependencies
 
 - **Lexical fork** — `jcfontecha/lexical-ios`, hard fork, pinned by revision in `Package.swift` (see `docs/BUILDING.md` for the bump and local-override workflow). Fork divergence is documented in the fork's README.
@@ -59,5 +94,6 @@ All tests exercise the real editor (`MarkdownEditorView`/`LexicalView`); there i
 - `MarkdownFormattingGuardrailTests` — the three formatting business rules against the live editor.
 - `StreamingReplacementTests` / `StreamingAppendTests` / `UndoRedoTests` — behavioral contracts.
 - `MarkdownEditorWrappedLineCaretTests` / `MarkdownEditorEnterPolishRegressionTests` — caret regressions pinned against TextKit's glyph-position oracle.
+- `MarkdownEditorLayoutTests` — ordered row partitioning, width reflow, stale-row removal, minimum-height convergence, and the cached-ID performance boundary.
 
 Build and test commands live in `docs/BUILDING.md` and `CLAUDE.md`.

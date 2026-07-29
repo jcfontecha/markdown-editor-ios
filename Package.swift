@@ -20,7 +20,7 @@ let package = Package(
         // while the fork depends on swift-markdown@main). Bump deliberately: tag the fork,
         // then update this SHA. For local two-repo iteration, drag ../lexical-ios into the
         // Xcode workspace as a local package override; this pin only governs fresh resolves.
-        .package(url: "https://github.com/jcfontecha/lexical-ios.git", revision: "5b8914713da3097c1b908a2c6c055381694de68e")
+        .package(url: "https://github.com/jcfontecha/lexical-ios.git", revision: "445fa51ae6910aeb7514ceb6823368bce8ca344a")
     ],
     targets: [
         // Targets are the basic building blocks of a package, defining a module or a test suite.

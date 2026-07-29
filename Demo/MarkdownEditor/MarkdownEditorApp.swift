@@ -87,6 +87,10 @@ struct DemoListView: View {
                     NavigationLink("Custom Command Bar") {
                         CustomCommandBarDemo()
                     }
+
+                    NavigationLink("Companion Column") {
+                        CompanionColumnDemo()
+                    }
                 }
             }
 

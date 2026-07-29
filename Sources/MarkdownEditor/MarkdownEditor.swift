@@ -48,6 +48,9 @@ public final class MarkdownEditorContentView: UIView {
         return lexicalView.textView
     }
 
+    /// Ordered top-level block geometry and per-block minimum-height control.
+    public let blockLayout: MarkdownEditorLayout
+
     // Test hook for driving editor commands deterministically in unit tests.
     internal var editorForTesting: Editor { lexicalView.editor }
     internal var blockStructureTraversalCountForTesting: Int {
@@ -115,8 +118,16 @@ public final class MarkdownEditorContentView: UIView {
     
     // MARK: - Initialization
     
-    public init(configuration: MarkdownEditorConfiguration = .init()) {
+    public convenience init(configuration: MarkdownEditorConfiguration = .init()) {
+        self.init(configuration: configuration, blockLayout: nil)
+    }
+
+    internal init(
+        configuration: MarkdownEditorConfiguration,
+        blockLayout: MarkdownEditorLayout?
+    ) {
         self.configuration = configuration
+        self.blockLayout = blockLayout ?? MarkdownEditorLayout()
         
         // Initialize logger with configuration
         self.logger = MarkdownCommandLogger(loggingConfig: configuration.logging)
@@ -135,6 +146,10 @@ public final class MarkdownEditorContentView: UIView {
         self.identityCoordinator = MarkdownBlockIdentityCoordinator(editor: self.lexicalView.editor)
         
         super.init(frame: .zero)
+        self.blockLayout.attach(
+            lexicalView: self.lexicalView,
+            identityCoordinator: self.identityCoordinator
+        )
         setupContentView()
         
         bridge.connect(to: lexicalView.editor)
@@ -2297,6 +2312,9 @@ public final class MarkdownEditorView: UIView {
         return contentView.textView
     }
 
+    /// Ordered top-level block geometry and per-block minimum-height control.
+    public let blockLayout: MarkdownEditorLayout
+
     internal var blockStructureTraversalCountForTesting: Int {
         contentView.blockStructureTraversalCountForTesting
     }
@@ -2323,9 +2341,20 @@ public final class MarkdownEditorView: UIView {
     
     // MARK: - Initialization
     
-    public init(configuration: MarkdownEditorConfiguration = .init()) {
+    public convenience init(configuration: MarkdownEditorConfiguration = .init()) {
+        self.init(configuration: configuration, blockLayout: nil)
+    }
+
+    internal init(
+        configuration: MarkdownEditorConfiguration,
+        blockLayout: MarkdownEditorLayout?
+    ) {
         self.configuration = configuration
-        self.contentView = MarkdownEditorContentView(configuration: configuration)
+        self.contentView = MarkdownEditorContentView(
+            configuration: configuration,
+            blockLayout: blockLayout
+        )
+        self.blockLayout = self.contentView.blockLayout
         self.scrollView = UIScrollView()
         
         super.init(frame: .zero)
