@@ -78,8 +78,10 @@ public class MarkdownCommandLogger {
     
     // MARK: - State Snapshot Creation
     
-    /// Create a snapshot from Lexical editor state
+    /// Create a snapshot from Lexical editor state. Snapshots only feed logging
+    /// and read the whole document, so none is taken while logging is off.
     public func createSnapshot(from editor: Editor) -> MarkdownStateSnapshot? {
+        guard loggingConfig.isEnabled else { return nil }
         do {
             var snapshot: MarkdownStateSnapshot?
             try editor.read {
