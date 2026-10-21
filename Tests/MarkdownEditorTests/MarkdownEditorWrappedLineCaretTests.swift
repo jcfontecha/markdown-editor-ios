@@ -15,6 +15,7 @@ import LexicalLinkPlugin
 ///      against the rendered glyph baseline before the recent caret-math
 ///      change, and now sits slightly below the visual centre of the line.
 final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
+    private var window: UIWindow!
 
     override func setUp() {
         super.setUp()
@@ -25,9 +26,20 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
             returnKeyBehavior: .smart,
             startWithTitle: false
         )))
-        markdownEditor.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+        // Host the editor in a window like an app does: the scroll view only
+        // sizes its content view to the text inside a window.
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.isHidden = false
+        window.addSubview(markdownEditor)
+        markdownEditor.frame = window.bounds
         markdownEditor.placeholderText = "Write something"
         markdownEditor.layoutIfNeeded()
+    }
+
+    override func tearDown() {
+        window.isHidden = true
+        window = nil
+        super.tearDown()
     }
 
     // MARK: - 1. Wrapped-line caret x must respect the soft line break
@@ -38,8 +50,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
     func testCaretAtStartOfWrappedSecondLineLandsAtLeftInset() throws {
         let longParagraph = "This demo showcases the MarkdownEditor with the following features that are described in detail throughout the document."
         _ = markdownEditor.loadMarkdown(MarkdownDocument(content: longParagraph))
-        markdownEditor.layoutIfNeeded()
-        markdownEditor.textView.layoutIfNeeded()
+        flushLayout()
 
         // Find the offset of "following" — the user reported caret jumps when
         // positioned right before this word on the wrapped line.
@@ -66,8 +77,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
     func testCaretAtEndOfWrappedParagraphStaysInsideVisibleWidth() throws {
         let longParagraph = "This demo showcases the MarkdownEditor with the following features that are described in detail throughout the document."
         _ = markdownEditor.loadMarkdown(MarkdownDocument(content: longParagraph))
-        markdownEditor.layoutIfNeeded()
-        markdownEditor.textView.layoutIfNeeded()
+        flushLayout()
 
         let text = markdownEditor.textView.text as NSString
         moveNativeCaret(toLocation: text.length)
@@ -88,8 +98,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
     func testCaretAtStartOfWrappedSecondLineInHeadingLandsAtLeftInset() throws {
         let longHeading = "# Welcome to the Markdown Editor that demonstrates rich text editing"
         _ = markdownEditor.loadMarkdown(MarkdownDocument(content: longHeading))
-        markdownEditor.layoutIfNeeded()
-        markdownEditor.textView.layoutIfNeeded()
+        flushLayout()
 
         let secondLineStart = try characterIndexOfSecondVisualLineStart()
         moveNativeCaret(toLocation: secondLineStart)
@@ -111,8 +120,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
     func testCaretXAgreesWithTextKitGlyphPositionOnWrappedSecondLine() throws {
         let longParagraph = "This demo showcases the MarkdownEditor with the following features that are described in detail throughout the document."
         _ = markdownEditor.loadMarkdown(MarkdownDocument(content: longParagraph))
-        markdownEditor.layoutIfNeeded()
-        markdownEditor.textView.layoutIfNeeded()
+        flushLayout()
 
         let text = markdownEditor.textView.text as NSString
         let target = text.range(of: "following")
@@ -146,7 +154,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         flushLayout()
 
         let caret = rawCaretRect()
-        let glyphMid = glyphLineMidY(forCharacterAt: 0)
+        let glyphMid = try glyphLineMidY(forCharacterAt: 0)
         let drift = caret.midY - glyphMid
         XCTAssertLessThanOrEqual(drift, 0.5, "Body caret should not sit below glyph centre. Drift: \(drift)pt.")
         XCTAssertGreaterThanOrEqual(drift, -2.0, "Body caret should not ride more than ~2pt above. Drift: \(drift)pt.")
@@ -159,7 +167,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         flushLayout()
 
         let caret = rawCaretRect()
-        let glyphMid = glyphLineMidY(forCharacterAt: 2) // skip "# "; first heading glyph
+        let glyphMid = try glyphLineMidY(forCharacterAt: 2) // skip "# "; first heading glyph
         let drift = caret.midY - glyphMid
         XCTAssertLessThanOrEqual(drift, 0.5, "Heading caret should not sit below glyph centre. Drift: \(drift)pt.")
         XCTAssertGreaterThanOrEqual(drift, -2.0, "Heading caret should not ride more than ~2pt above. Drift: \(drift)pt.")
@@ -219,7 +227,12 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         return markdownEditor.textView.caretRect(for: range.start)
     }
 
+    /// The text view's height follows the content view's intrinsic size,
+    /// which the editor refreshes on its deferred update after each change.
+    /// Run that update before measuring so TextKit lays every line out inside
+    /// the container instead of leaving overflow lines with empty fragments.
     private func flushLayout() {
+        RunLoop.main.run(until: Date())
         markdownEditor.layoutIfNeeded()
         markdownEditor.textView.layoutIfNeeded()
     }
@@ -275,13 +288,22 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         return charRange.location
     }
 
-    private func glyphLineMidY(forCharacterAt characterLocation: Int) -> CGFloat {
+    private func glyphLineMidY(forCharacterAt characterLocation: Int) throws -> CGFloat {
         let tv = markdownEditor.textView
         guard let attributedText = tv.attributedText, attributedText.length > 0 else { return 0 }
         let clamped = min(max(0, characterLocation), attributedText.length - 1)
         tv.layoutManager.ensureLayout(for: tv.textContainer)
         let glyphIndex = tv.layoutManager.glyphIndexForCharacter(at: clamped)
+        var lineGlyphRange = NSRange(location: 0, length: 0)
+        _ = tv.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphRange)
         let used = tv.layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-        return tv.textContainerInset.top + used.midY
+        // The document's first line carries its paragraph's spacing-before at
+        // the top of its used rect, above the glyphs.
+        var glyphRunTop = used.minY
+        if lineGlyphRange.location == 0 {
+            let style = try XCTUnwrap(attributedText.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+            glyphRunTop += style.paragraphSpacingBefore
+        }
+        return tv.textContainerInset.top + (glyphRunTop + used.maxY) / 2
     }
 }

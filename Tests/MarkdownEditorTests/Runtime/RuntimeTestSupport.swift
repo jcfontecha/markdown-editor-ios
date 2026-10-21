@@ -1410,16 +1410,25 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
             return 0
         }
 
+        var lineGlyphRange = NSRange(location: 0, length: 0)
+        _ = textView.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphRange)
         let usedRect = textView.layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
         if !usedRect.isEmpty {
             // Centre on the visual glyph line (top of used rect + half the
             // font's lineHeight). TextKit extends the used rect downward by
             // lineSpacing as bottom padding, so usedRect.midY sits below the
             // rendered cap-height centre — keep the oracle aligned with the
-            // engine's caret formula.
+            // engine's caret formula. The document's first line also carries
+            // its paragraph's spacing-before at the top of its used rect,
+            // above the glyphs.
             let font = attributedText.attribute(.font, at: characterLocation, effectiveRange: nil) as? UIFont
             let lineHeight = font?.lineHeight ?? usedRect.height
-            return textView.textContainerInset.top + usedRect.minY + lineHeight / 2
+            var glyphRunTop = usedRect.minY
+            if lineGlyphRange.location == 0 {
+                let firstStyle = attributedText.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+                glyphRunTop += firstStyle?.paragraphSpacingBefore ?? 0
+            }
+            return textView.textContainerInset.top + glyphRunTop + lineHeight / 2
         }
 
         return textView.textContainerInset.top + logicalLineMidY(
