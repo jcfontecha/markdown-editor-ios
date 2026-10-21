@@ -141,6 +141,10 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
     }
     
     func updateUIView(_ uiView: UIView, context: Context) {
+        // SwiftUI may hand this view new bindings (e.g. another document) while
+        // keeping the coordinator; callbacks must write to the current ones.
+        context.coordinator.parent = self
+
         // Handle both MarkdownEditorView and MarkdownEditorContentView
         if let editorView = uiView as? MarkdownEditorView {
             // Update placeholder if it changed
@@ -182,7 +186,7 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
     }
     
     class Coordinator: MarkdownEditorDelegate {
-        let parent: MarkdownEditorRepresentable
+        var parent: MarkdownEditorRepresentable
         var editor: MarkdownEditorView?
         var contentView: MarkdownEditorContentView?
         var isUpdatingFromEditor = false
