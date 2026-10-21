@@ -30,6 +30,8 @@ public final class MarkdownEditorLayout: ObservableObject {
 
     private weak var lexicalView: LexicalView?
     private weak var identityCoordinator: MarkdownBlockIdentityCoordinator?
+    /// Applies a layout-only editor update without recording an undo step.
+    private var updateOutsideHistory: ((() throws -> Void) throws -> Void)?
     private var layoutRemoval: Editor.RemovalHandler?
     private var structureObservation: MarkdownEditorObservation?
     private var observers: [UUID: ([MarkdownBlockGeometry]) -> Void] = [:]
@@ -59,7 +61,7 @@ public final class MarkdownEditorLayout: ObservableObject {
         _ minimumHeight: CGFloat?,
         for blockID: MarkdownBlockID
     ) -> MarkdownEditorResult<Void> {
-        guard let lexicalView, let identityCoordinator else {
+        guard let lexicalView, let identityCoordinator, let updateOutsideHistory else {
             return .failure(.unsupportedFeature("Block layout is not attached to an editor"))
         }
         guard minimumHeight.map({ $0.isFinite && $0 >= 0 }) ?? true else {
@@ -114,7 +116,7 @@ public final class MarkdownEditorLayout: ObservableObject {
         }
 
         do {
-            try lexicalView.editor.update {
+            try updateOutsideHistory {
                 guard let node: Node = getNodeByKey(key: entry.nodeKey) else {
                     throw MarkdownEditorError.unsupportedFeature(
                         "No block exists with ID \(blockID.rawValue)"
@@ -136,7 +138,8 @@ public final class MarkdownEditorLayout: ObservableObject {
 
     internal func attach(
         lexicalView: LexicalView,
-        identityCoordinator: MarkdownBlockIdentityCoordinator
+        identityCoordinator: MarkdownBlockIdentityCoordinator,
+        updateOutsideHistory: @escaping (() throws -> Void) throws -> Void
     ) {
         if let current = self.lexicalView {
             if current === lexicalView { return }
@@ -149,6 +152,7 @@ public final class MarkdownEditorLayout: ObservableObject {
 
         self.lexicalView = lexicalView
         self.identityCoordinator = identityCoordinator
+        self.updateOutsideHistory = updateOutsideHistory
         identityCoordinator.activateStructureTracking()
         structureObservation = identityCoordinator.observe { [weak self] _ in
             self?.refresh()

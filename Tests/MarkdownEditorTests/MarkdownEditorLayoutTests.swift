@@ -350,6 +350,27 @@ final class MarkdownEditorLayoutTests: MarkdownTestCase {
         )
     }
 
+    func testMinimumHeightIsNotAnUndoStep() throws {
+        try load([
+            MarkdownBlock(id: id("row"), blockType: .paragraph, markdown: "Short")
+        ])
+        let initialHeight = try XCTUnwrap(markdownEditor.blockLayout.blocks.first?.rect.height)
+        try select(blockIndex: 0, offset: 5)
+        markdownEditor.textView.insertText("x")
+        settleLayout()
+
+        try setMinimumHeight(initialHeight + 60, for: id("row"))
+        settleLayout()
+
+        markdownEditor.undo()
+        settleLayout()
+        XCTAssertEqual(markdownEditor.exportMarkdown().value?.content, "Short", "undo reverts the typing, not the padding")
+
+        markdownEditor.redo()
+        settleLayout()
+        XCTAssertEqual(markdownEditor.exportMarkdown().value?.content, "Shortx", "padding does not clear redo")
+    }
+
     func testRowsTrackSplitMergeConversionUndoAndRedo() throws {
         try load([
             MarkdownBlock(id: id("original"), blockType: .paragraph, markdown: "Alpha"),

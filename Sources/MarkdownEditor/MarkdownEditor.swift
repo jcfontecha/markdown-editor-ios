@@ -109,7 +109,8 @@ public final class MarkdownEditorContentView: UIView {
     private var isApplyingUndoRedo = false
     private var isApplyingPasteTransaction = false
     private var isCanonicalizingSelectionAnchor = false
-    
+    private var isApplyingLayoutSpacing = false
+
     // Pending keystroke log for completion in update listener
     private var pendingKeystrokeLog: PendingKeystrokeLog?
     
@@ -148,7 +149,13 @@ public final class MarkdownEditorContentView: UIView {
         super.init(frame: .zero)
         self.blockLayout.attach(
             lexicalView: self.lexicalView,
-            identityCoordinator: self.identityCoordinator
+            identityCoordinator: self.identityCoordinator,
+            updateOutsideHistory: { [weak self] update in
+                guard let self else { return }
+                self.isApplyingLayoutSpacing = true
+                defer { self.isApplyingLayoutSpacing = false }
+                try self.lexicalView.editor.update(update)
+            }
         )
         setupContentView()
         
@@ -646,8 +653,8 @@ public final class MarkdownEditorContentView: UIView {
         guard contentChanged else { return }
         guard let currentMarkdown = exportMarkdownForHistory() else { return }
 
-        // During programmatic loads or while applying undo/redo we only advance the baseline.
-        if isProgrammaticLoad || isApplyingUndoRedo || isApplyingPasteTransaction || isCanonicalizingSelectionAnchor {
+        // During programmatic loads, undo/redo, or layout-only spacing we only advance the baseline.
+        if isProgrammaticLoad || isApplyingUndoRedo || isApplyingPasteTransaction || isCanonicalizingSelectionAnchor || isApplyingLayoutSpacing {
             lastHistoryMarkdown = currentMarkdown
             return
         }
