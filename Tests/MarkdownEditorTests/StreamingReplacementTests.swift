@@ -146,6 +146,55 @@ final class StreamingReplacementTests: MarkdownTestCase {
         s1.cancel()
     }
 
+    func testLoadingADocumentEndsTheActiveSession() throws {
+        _ = markdownEditor.loadMarkdown(MarkdownDocument(content: "Alpha doc"))
+        let session = try markdownEditor.startReplacement(findText: "Alpha", beforeContext: nil, afterContext: nil)
+        session.setText("Zeta")
+
+        _ = markdownEditor.loadMarkdown(MarkdownDocument(content: "Beta doc"))
+        XCTAssertTrue(markdownEditor.textView.isEditable, "the loaded document is editable again")
+
+        session.cancel()
+        XCTAssertEqual(markdownEditor.exportMarkdown().value?.content, "Beta doc")
+        XCTAssertNoThrow(try markdownEditor.startReplacement(findText: "Beta", beforeContext: nil, afterContext: nil).cancel())
+    }
+
+    func testProgressiveMultilineReplacementKeepsSurroundingText() throws {
+        _ = markdownEditor.loadMarkdown(MarkdownDocument(content: "abc"))
+        let session = try markdownEditor.startReplacement(findText: "b", beforeContext: nil, afterContext: nil)
+        session.setText("x\ny")
+        session.setText("x\nyz")
+        session.setText("x\nyz\nw")
+        session.finish()
+
+        XCTAssertEqual(rootTextContent(), "ax\nyz\nwc")
+    }
+
+    func testReplacementKeepsBlankAndEdgeNewlines() throws {
+        _ = markdownEditor.loadMarkdown(MarkdownDocument(content: "abc"))
+        let session = try markdownEditor.startReplacement(findText: "b", beforeContext: nil, afterContext: nil)
+        session.setText("x\n\ny")
+        session.setText("\nx\n\ny\n")
+        session.finish()
+
+        XCTAssertEqual(rootTextContent(), "a\nx\n\ny\nc")
+    }
+
+    func testMatchAfterCombiningCharacterReplacesTheMatchedText() throws {
+        _ = markdownEditor.loadMarkdown(MarkdownDocument(content: "e\u{301}x"))
+        let session = try markdownEditor.startReplacement(findText: "x", beforeContext: nil, afterContext: nil)
+        session.setText("y")
+        session.finish()
+
+        XCTAssertEqual(rootTextContent(), "e\u{301}y")
+    }
+
+    private func rootTextContent() -> String {
+        var text = ""
+        try? editor.read { text = getRoot()?.getTextContent() ?? "" }
+        return text
+    }
+
     private func waitForSessionDeinitCleanup() async {
         let cleanup = expectation(description: "session deinit cleanup")
         Task { @MainActor in

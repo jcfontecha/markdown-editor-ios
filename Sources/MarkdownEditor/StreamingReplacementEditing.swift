@@ -402,8 +402,12 @@ internal enum StreamingReplacementMatching {
 
         for candidate in candidates {
             guard let range = candidate.normalizedText.range(of: needle) else { continue }
-            let matchIndex = candidate.normalizedText.distance(from: candidate.normalizedText.startIndex, to: range.lowerBound)
-            let matchEnd = candidate.normalizedText.distance(from: candidate.normalizedText.startIndex, to: range.upperBound)
+            // The mapping has one entry per unicode scalar of the normalized text;
+            // counting Characters instead would merge combining marks with their
+            // base and shift every later index.
+            let scalars = candidate.normalizedText.unicodeScalars
+            let matchIndex = scalars.distance(from: scalars.startIndex, to: range.lowerBound)
+            let matchEnd = scalars.distance(from: scalars.startIndex, to: range.upperBound)
             guard matchIndex >= 0, matchEnd > matchIndex else { continue }
             guard matchIndex < candidate.normalizedMapping.count else { continue }
             guard (matchEnd - 1) < candidate.normalizedMapping.count else { continue }
@@ -417,7 +421,7 @@ internal enum StreamingReplacementMatching {
             var score = 1_000
 
             if !before.isEmpty {
-                let beforeText = String(candidate.normalizedText.prefix(matchIndex))
+                let beforeText = String(candidate.normalizedText[..<range.lowerBound])
                 let overlap = commonSuffixLength(beforeText, before)
                 score += Int((Double(overlap) / Double(max(1, before.count))) * 500.0)
             }

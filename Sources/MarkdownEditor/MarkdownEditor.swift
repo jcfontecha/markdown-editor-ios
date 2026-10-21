@@ -230,6 +230,7 @@ public final class MarkdownEditorContentView: UIView {
             return .failure(.invalidMarkdown(error.localizedDescription))
         }
 
+        endStreamingSessionsForLoadedDocument()
         documentMetadata = document.metadata
         canonicalizeSingleEmptyRootBlockIfNeeded()
         syncNativeSelectionToLexicalSelection()
@@ -255,6 +256,7 @@ public final class MarkdownEditorContentView: UIView {
         } catch {
             return .failure(.invalidMarkdown(error.localizedDescription))
         }
+        endStreamingSessionsForLoadedDocument()
         documentMetadata = document.metadata
 
         // If document is empty and startWithTitle is enabled, apply H1 formatting
@@ -1858,6 +1860,14 @@ public final class MarkdownEditorContentView: UIView {
         }
     }
 
+    /// A loaded document replaces the one an active stream was editing, so the
+    /// stream's later finish, cancel, or release must not touch it.
+    private func endStreamingSessionsForLoadedDocument() {
+        replacementSessionState = nil
+        appendSessionState = nil
+        applyEffectiveEditability()
+    }
+
     private func applyEffectiveEditability() {
         let locked = (replacementSessionState != nil || appendSessionState != nil)
         lexicalView.textView.isEditable = isEditable && !locked
@@ -1896,38 +1906,56 @@ public final class MarkdownEditorContentView: UIView {
                     return element.getChildren().flatMap(collectTextNodes(from:))
                 }
 
-                var textNodes = collectTextNodes(from: node)
-                if textNodes.isEmpty {
+                if collectTextNodes(from: node).isEmpty {
                     // Ensure a text node exists so we can create a text selection.
                     let seedText: String = (node is ListItemNode || node is CodeNode) ? emptyTextCaretAnchor : ""
                     let textNode = TextNode(text: seedText)
                     try? node.append([textNode])
-                    textNodes = [textNode]
                 }
 
-                guard let lastTextNode = textNodes.last else { return }
+                // Session offsets count the block's text content, where every
+                // line break the session inserted is one "\n" — so walk line
+                // breaks alongside text nodes, never text nodes alone.
+                func collectLeaves(from node: Node) -> [Node] {
+                    if node is TextNode || node is LineBreakNode { return [node] }
+                    guard let element = node as? ElementNode else { return [] }
+                    return element.getChildren().flatMap(collectLeaves(from:))
+                }
 
-                func locate(offsetUtf16: Int) -> (node: TextNode, localOffset: Int) {
-                    let clamped = max(0, offsetUtf16)
-                    var remaining = clamped
-                    for tn in textNodes {
-                        let len = tn.getTextContentSize()
-                        if remaining <= len {
-                            return (tn, remaining)
+                func elementPoint(at leaf: Node, after: Bool) -> Point? {
+                    guard let parent = leaf.getParent(), let index = leaf.getIndexWithinParent() else { return nil }
+                    return Point(key: parent.key, offset: index + (after ? 1 : 0), type: .element)
+                }
+
+                func locate(offsetUtf16: Int, in leaves: [Node]) -> Point? {
+                    var remaining = max(0, offsetUtf16)
+                    for leaf in leaves {
+                        if let text = leaf as? TextNode {
+                            let length = text.getTextContentSize()
+                            if remaining <= length {
+                                return Point(key: text.key, offset: remaining, type: .text)
+                            }
+                            remaining -= length
+                        } else {
+                            if remaining == 0 {
+                                return elementPoint(at: leaf, after: false)
+                            }
+                            remaining -= 1
                         }
-                        remaining -= len
                     }
-                    return (lastTextNode, lastTextNode.getTextContentSize())
+                    guard let last = leaves.last else { return nil }
+                    if let text = last as? TextNode {
+                        return Point(key: text.key, offset: text.getTextContentSize(), type: .text)
+                    }
+                    return elementPoint(at: last, after: true)
                 }
 
                 let start = max(0, startUtf16)
                 let end = max(start, start + max(0, lengthUtf16))
 
-                let startPos = locate(offsetUtf16: start)
-                let endPos = locate(offsetUtf16: end)
-
-                let anchor = Point(key: startPos.node.key, offset: startPos.localOffset, type: .text)
-                let focus = Point(key: endPos.node.key, offset: endPos.localOffset, type: .text)
+                let leaves = collectLeaves(from: node)
+                guard let anchor = locate(offsetUtf16: start, in: leaves),
+                      let focus = locate(offsetUtf16: end, in: leaves) else { return }
                 let selection = RangeSelection(anchor: anchor, focus: focus, format: TextFormat())
                 getActiveEditorState()?.selection = selection
                 try selection.insertRawText(text: replacementText)
@@ -1935,19 +1963,7 @@ public final class MarkdownEditorContentView: UIView {
                 // insertRawText can leave the selection pointing at removed text nodes
                 // when the replaced range consumes them; re-anchor explicitly so the
                 // update always commits with a valid selection (Lexical asserts this).
-                let postNodes = collectTextNodes(from: node)
-                if let lastPost = postNodes.last {
-                    var remaining = start + (replacementText as NSString).length
-                    var target: (node: TextNode, offset: Int) = (lastPost, lastPost.getTextContentSize())
-                    for tn in postNodes {
-                        let len = tn.getTextContentSize()
-                        if remaining <= len {
-                            target = (tn, remaining)
-                            break
-                        }
-                        remaining -= len
-                    }
-                    let caret = Point(key: target.node.key, offset: target.offset, type: .text)
+                if let caret = locate(offsetUtf16: start + (replacementText as NSString).length, in: collectLeaves(from: node)) {
                     getActiveEditorState()?.selection = RangeSelection(anchor: caret, focus: caret, format: TextFormat())
                 } else {
                     let caret = Point(key: node.key, offset: 0, type: .element)
