@@ -144,6 +144,8 @@ let features: MarkdownFeatureSet = [.headers, .lists, .codeBlocks, .quotes, .lin
 let editor = MarkdownEditorView(configuration: .init(features: features))
 ```
 
+`.writing` is headings, bullet lists, bold and italics alone.
+
 ### Behavior
 
 ```swift
@@ -157,6 +159,32 @@ let behavior = EditorBehavior(
 
 let editor = MarkdownEditorView(configuration: .init(behavior: behavior))
 ```
+
+### Keeping the source as it was written
+
+By default the editor exports the whole document in one style. With
+`sourceFormatting: .preserved` it gives every block back exactly as it was read,
+blank lines and marker style included, until that block is edited:
+
+```swift
+let configuration = MarkdownEditorConfiguration(
+    features: .writing,
+    behavior: EditorBehavior(
+        autoSave: false,
+        autoCorrection: true,
+        smartQuotes: true,
+        returnKeyBehavior: .smart,
+        startWithTitle: false,
+        sourceFormatting: .preserved
+    )
+)
+```
+
+In this mode every line is a block of its own, text is never escaped, and only
+the syntax of the enabled features means something: with `.writing`, a link, a
+quote or a numbered list is the text it is, on the page and in the export. Bold
+and italics can go over several blocks. Streaming sessions, `MarkdownBlockDocument`
+and a companion layout are for the default mode.
 
 ### Logging
 
@@ -208,6 +236,25 @@ editor.undo()
 editor.redo()
 ```
 
+### Changing and marking the text from outside
+
+For an editor with `sourceFormatting: .preserved`, on `MarkdownEditorContentView`:
+
+```swift
+// Changes only the lines that differ, and leaves the caret on its words. Undo starts afresh from here.
+// Returns false, and does nothing, while a character is being composed.
+editor.updateMarkdown(newMarkdown)
+
+// Colours parts of the text without touching the document or its history.
+editor.setMarks([MarkdownMark(range: NSRange(location: 0, length: 5), background: .systemYellow)])
+
+// Where ranges of the Markdown are in the text view.
+let shown = editor.textRanges(ofMarkdown: [range])
+```
+
+`MarkdownDocument(content: markdown).plainText(features: .writing)` gives the words
+without their marks, for a place that shows no Markdown.
+
 ### Structured blocks and companion layout
 
 Use `MarkdownBlockDocument` when an integration needs durable identity for
@@ -253,6 +300,12 @@ class MyController: UIViewController, MarkdownEditorDelegate {
     func markdownEditor(_ editor: any MarkdownEditorInterface, didAutoSave document: MarkdownDocument) {}
     func markdownEditor(_ editor: any MarkdownEditorInterface, didEncounterError error: MarkdownEditorError) {}
     func markdownEditor(_ editor: any MarkdownEditorInterface, didChangeEditingState isEditing: Bool) {}
+
+    // These have defaults that do nothing.
+    func markdownEditorDidChangeSelection(_ editor: any MarkdownEditorInterface) {}
+    func markdownEditorDidBeginEditing(_ editor: any MarkdownEditorInterface) {}
+    func markdownEditorDidEndEditing(_ editor: any MarkdownEditorInterface) {}
+    func markdownEditor(_ editor: any MarkdownEditorInterface, menuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
 }
 ```
 

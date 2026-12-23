@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `EditorBehavior.sourceFormatting: .preserved`: every block is written back as it was read until it is edited. The default stays `.canonical`.
+- `MarkdownFeatureSet.writing`, `.bulletLists` and `.emphasis`, and `MarkdownDocument.plainText(features:)`.
+- `updateMarkdown(_:)`, `setMarks(_:)` and `textRanges(ofMarkdown:)` for changing and marking the text from outside.
+- Themes: fixed line heights, tracking, and bullets drawn as dots.
+- Delegate: selection, focus and edit menu, each with a default.
+- Fixed: a content view with no command bar recursed forever when asked for its accessory view.
 - Repository hygiene pass for public release readiness.
 - Removed debug-print artifacts from production entry points and sample/demo code.
 - Updated build, dependency, and API documentation references.

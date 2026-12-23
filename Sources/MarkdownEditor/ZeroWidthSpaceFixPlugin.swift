@@ -17,7 +17,12 @@ import LexicalListPlugin
 /// - Last item: paragraph after the list
 public class ZeroWidthSpaceFixPlugin: Plugin {
     
-    public init() {}
+    private let handlesBackspace: Bool
+
+    public convenience init() { self.init(handlesBackspace: true) }
+
+    /// - Parameter handlesBackspace: Without it, only empty list items are kept in shape.
+    init(handlesBackspace: Bool) { self.handlesBackspace = handlesBackspace }
     
     weak var editor: Editor?
     private var removeListItemTransform: (() -> Void)?
@@ -26,14 +31,14 @@ public class ZeroWidthSpaceFixPlugin: Plugin {
         self.editor = editor
         
         // Register a high-priority command handler for deleteCharacter that runs before the default one
-        _ = editor.registerCommand(
+        if handlesBackspace { _ = editor.registerCommand(
             type: .deleteCharacter,
             listener: { [weak self] payload in
                 guard let isBackwards = payload as? Bool, isBackwards else { return false }
                 return self?.handleDeleteCharacterBackwards() ?? false
             },
             priority: .High
-        )
+        ) }
 
         // Ensure list items always contain a text anchor. Deleting the last character from a list item can
         // leave an empty ListItemNode with no children, which causes selection to become element-anchored

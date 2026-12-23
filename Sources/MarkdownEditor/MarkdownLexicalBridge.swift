@@ -16,10 +16,12 @@ final class MarkdownLexicalBridge {
 
     private weak var editor: Editor?
     private let logger: MarkdownCommandLogger?
+    private let source: MarkdownSourceDocument?
     private(set) var structuredExportCount = 0
 
-    init(logger: MarkdownCommandLogger? = nil) {
+    init(logger: MarkdownCommandLogger? = nil, source: MarkdownSourceDocument? = nil) {
         self.logger = logger
+        self.source = source
     }
 
     func connect(to editor: Editor) {
@@ -73,10 +75,13 @@ final class MarkdownLexicalBridge {
                     rejection = "Code formatting cannot be combined with other formatting"
                     return
                 }
-                if Self.isSelectionMultiBlock() {
+                if let source = self.source {
+                    let canFormat = source.syntax.emphasis && formatting.isDisjoint(with: source.syntax.inlineCode ? [] : [.strikethrough, .code])
+                    if !canFormat { rejection = "This formatting isn't switched on" }
+                } else if Self.isSelectionMultiBlock() {
                     rejection = "Multi-block formatting is not supported"
-                    return
                 }
+                guard rejection == nil else { return }
                 let current = Self.formattingAtSelection()
                 let exclusive: InlineFormatting = [.bold, .italic, .strikethrough]
                 if (current.contains(.code) && !formatting.isDisjoint(with: exclusive))
@@ -278,14 +283,15 @@ final class MarkdownLexicalBridge {
         guard let editor else { return .failure(.editorStateCorrupted) }
 
         do {
-            var markdownText = try LexicalMarkdown.generateMarkdown(
-                from: editor,
-                selection: nil
-            )
-
-            // Lexical uses ZWSP internally for stable editing of "empty" blocks (especially list items).
-            // Never leak it into exported Markdown.
-            markdownText = markdownText.replacingOccurrences(of: emptyTextCaretAnchor, with: "")
+            let markdownText: String
+            if let source {
+                markdownText = try source.read(editor) { source.source(of: $0).markdown }
+            } else {
+                // Lexical uses ZWSP internally for stable editing of "empty" blocks (especially list items).
+                // Never leak it into exported Markdown.
+                markdownText = try LexicalMarkdown.generateMarkdown(from: editor, selection: nil)
+                    .replacingOccurrences(of: emptyTextCaretAnchor, with: "")
+            }
             return .success(MarkdownDocument(
                 content: markdownText,
                 metadata: DocumentMetadata(
@@ -311,6 +317,7 @@ final class MarkdownLexicalBridge {
                 }
 
                 var seenIDs: Set<MarkdownBlockID> = []
+                let written = source.map { Dictionary(grouping: $0.lines(), by: \.block) }
                 for (index, node) in root.getChildren().enumerated() {
                     guard let id = MarkdownBlockIdentity.id(for: node) else {
                         throw MarkdownEditorError.missingBlockID(index: index)
@@ -322,8 +329,11 @@ final class MarkdownLexicalBridge {
                         throw MarkdownEditorError.unsupportedRootBlock(index: index)
                     }
 
-                    let markdown = try LexicalMarkdown.generateMarkdown(from: node)
-                        .replacingOccurrences(of: emptyTextCaretAnchor, with: "")
+                    let markdown = if let lines = written?[node.key] {
+                        lines.dropLast().map { $0.row.source + $0.row.gap }.joined() + (lines.last?.row.source ?? "")
+                    } else {
+                        try LexicalMarkdown.generateMarkdown(from: node).replacingOccurrences(of: emptyTextCaretAnchor, with: "")
+                    }
                     blocks.append(MarkdownBlock(
                         id: id,
                         blockType: blockType,

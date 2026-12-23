@@ -38,6 +38,17 @@ The content view intercepts Lexical commands at high priority: Enter (paragraph 
 
 Empty blocks that must stay selectable (list items, freshly converted headings, empty code blocks) are seeded with a zero-width-space text node. The canonical API lives in the Lexical fork (`emptyTextCaretAnchor`, `emptyTextInvisibleScalarValues`, `textContentRemovingEmptyInvisibles`, `isTextContentEmptyIgnoringEmptyInvisibles`, `emptyTextInvisibleScalarCount`) and is the single source of truth for "visibly empty" decisions in both repos. Export never leaks the anchor.
 
+### Preserved source
+
+With `EditorBehavior.SourceFormatting.preserved` the importer and exporter above are not used. Four files do their work:
+
+- `MarkdownSource` — reads Markdown into rows, one per line, and writes rows back. A row keeps what it was read from (its indent, marker and the place of every mark), so an unedited row is written exactly as it came. No Lexical in it.
+- `MarkdownPage` — what Return, Backspace, Tab and the list and heading commands do to rows. No Lexical in it.
+- `MarkdownSourceDocument` — rows ↔ the root's children, one block node per row. It remembers the row behind every node key, and more than one per key, so undo brings back the bytes along with the nodes. `replace` aligns the old rows with the new ones and touches only the nodes that differ.
+- `MarkdownSourceEditing` — the view's side: typing, paste, `updateMarkdown`, `setMarks`, and the mapping between places in the Markdown and in the text view.
+
+Rows that aren't Markdown of an enabled feature are plain text and never escaped, so reading and writing always agree on what they mean.
+
 ### Streaming AI editing
 
 `MarkdownStreamingEditing` / `MarkdownStreamingAppending` start token-validated sessions (`ReplacementSession`, `AppendSession`). The editor is read-only while a session is active; callers must end every session with `finish()` (keep content, one undo step) or `cancel()` (restore the original document) on every exit path. Replacement targets a single block chosen by fuzzy matching (`StreamingReplacementMatching`); append re-renders accumulated markdown at the document end per delta. Session bookkeeping advances only after a successful apply.
