@@ -245,6 +245,9 @@ For an editor with `sourceFormatting: .preserved`, on `MarkdownEditorContentView
 // Returns false, and does nothing, while a character is being composed.
 editor.updateMarkdown(newMarkdown)
 
+// The same as one step of the undo history: undo() takes back this change and nothing else.
+editor.updateMarkdown(newMarkdown, isUndoable: true)
+
 // Colours parts of the text without touching the document or its history.
 editor.setMarks([MarkdownMark(range: NSRange(location: 0, length: 5), background: .systemYellow)])
 

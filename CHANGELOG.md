@@ -4,6 +4,7 @@
 
 - `EditorBehavior.sourceFormatting: .preserved`: every block is written back as it was read until it is edited. The default stays `.canonical`.
 - `MarkdownFeatureSet.writing`, `.bulletLists` and `.emphasis`, and `MarkdownDocument.plainText(features:)`.
+- `updateMarkdown(_:isUndoable:)`: a change from outside can be one step of the undo history.
 - `updateMarkdown(_:)`, `setMarks(_:)` and `textRanges(ofMarkdown:)` for changing and marking the text from outside.
 - Themes: fixed line heights, tracking, and bullets drawn as dots.
 - Delegate: selection, focus and edit menu, each with a default.

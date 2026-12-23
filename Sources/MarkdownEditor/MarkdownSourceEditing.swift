@@ -26,17 +26,21 @@ public struct MarkdownMark {
 
 extension MarkdownEditorContentView {
     /// Changes the page to what this says, where it is different: what isn't stays as it is, the caret and the place it is scrolled
-    /// to included. There is no way back to what was there before with `undo()`.
+    /// to included.
     ///
     /// Without `SourceFormatting.preserved` it loads the document.
+    /// - Parameter isUndoable: `undo()` takes back all of the change at once and nothing else, and what was typed before can still be
+    ///   taken back after it. Otherwise there is no way back to what was there before.
     /// - Returns: False when an input method is still putting letters together. Nothing is changed then.
     @discardableResult
-    public func updateMarkdown(_ markdown: String) -> Bool {
+    public func updateMarkdown(_ markdown: String, isUndoable: Bool = false) -> Bool {
         guard textView.markedTextRange == nil else { return false }
-        guard let source else { return loadMarkdown(MarkdownDocument(content: markdown)).value != nil }
+        if isUndoable, exportMarkdown().value?.content == markdown { return true }
+        guard let source else { return loadMarkdown(MarkdownDocument(content: markdown), isUndoable: isUndoable).value != nil }
         let wasProgrammaticLoad = isProgrammaticLoad
-        isProgrammaticLoad = true
+        isProgrammaticLoad = !isUndoable
         defer { isProgrammaticLoad = wasProgrammaticLoad }
+        historyStep = isUndoable ? .own : nil
         do {
             try lexicalView.editor.update {
                 let old = source.lines(), selection = source.selection(in: old), format = (try getSelection() as? RangeSelection)?.format ?? TextFormat()
@@ -60,12 +64,15 @@ extension MarkdownEditorContentView {
                 try source.select(moved(selection.anchor), moved(selection.focus), in: source.lines(), format: format)
             }
         } catch {
+            historyStep = nil
             delegate?.markdownEditor(self, didEncounterError: .invalidMarkdown(error.localizedDescription))
             return false
         }
-        undoStack.removeAll()
-        redoStack.removeAll()
-        lastHistoryChangeAt = nil
+        if !isUndoable {
+            undoStack.removeAll()
+            redoStack.removeAll()
+            lastHistoryChangeAt = nil
+        }
         lexicalView.showPlaceholderText()
         return true
     }
