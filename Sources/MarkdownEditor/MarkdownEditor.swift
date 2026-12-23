@@ -42,6 +42,16 @@ public final class MarkdownEditorContentView: UIView {
     public var placeholderText: String? {
         didSet { updatePlaceholder() }
     }
+
+    /// Whether the text scrolls in this view. Off, the view is as high as its text, for a scroll view of your own.
+    public var isScrollEnabled = false {
+        didSet {
+            guard isScrollEnabled != oldValue else { return }
+            textView.isScrollEnabled = isScrollEnabled
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
     
     /// Access to the underlying text view for setting inputAccessoryView
     public var textView: UITextView {
@@ -65,14 +75,21 @@ public final class MarkdownEditorContentView: UIView {
     
     /// Input accessory view for this editor
     public override var inputAccessoryView: UIView? {
-        get { return textView.inputAccessoryView }
+        get {
+            // A text view without one asks the views it is in, which is this one.
+            guard !isAskedForAccessory else { return nil }
+            isAskedForAccessory = true
+            defer { isAskedForAccessory = false }
+            return textView.inputAccessoryView
+        }
         set { textView.inputAccessoryView = newValue }
     }
+    private var isAskedForAccessory = false
     
     // MARK: - Private Properties
     
-    private let lexicalView: LexicalView
-    private let configuration: MarkdownEditorConfiguration
+    let lexicalView: LexicalView
+    let configuration: MarkdownEditorConfiguration
     private let logger: MarkdownCommandLogger
     private weak var controller: AnyObject?
     private var cursorDelegate: MarkdownCursorDelegate?
@@ -82,7 +99,7 @@ public final class MarkdownEditorContentView: UIView {
     private let identityCoordinator: MarkdownBlockIdentityCoordinator
     
     // Command handlers for cleanup
-    private var commandHandlers: [Editor.RemovalHandler] = []
+    var commandHandlers: [Editor.RemovalHandler] = []
     
     // Editing state tracking
     private var isEditing = false
@@ -93,23 +110,42 @@ public final class MarkdownEditorContentView: UIView {
     private var appendSessionState: AppendSessionState?
 
     // Unified undo/redo history. We snapshot Lexical EditorState so we can restore without re-importing markdown.
-    private var undoStack: [EditorState] = []
-    private var redoStack: [EditorState] = []
+    var undoStack: [EditorState] = []
+    var redoStack: [EditorState] = []
     private var lastHistoryMarkdown: String?
-    private var lastHistoryChangeAt: Date?
+    var lastHistoryChangeAt: Date?
     private static let maxHistoryEntries = 200
     private static let historyMergeDelay: TimeInterval = 0.75
     private var cachedMarkdownExport: Result<MarkdownDocument, MarkdownEditorError>?
     private var cachedBlockExport: Result<MarkdownBlockDocument, MarkdownEditorError>?
     private var cachedExportIsDirty = true
-    private var documentMetadata: DocumentMetadata = .default
+    var documentMetadata: DocumentMetadata = .default
     private var pendingDeferredUpdateWork = false
 
-    private var isProgrammaticLoad = false
+    var isProgrammaticLoad = false
     private var isApplyingUndoRedo = false
     private var isApplyingPasteTransaction = false
     private var isCanonicalizingSelectionAnchor = false
     private var isApplyingLayoutSpacing = false
+
+    /// Set with `SourceFormatting.preserved`.
+    let source: MarkdownSourceDocument?
+    /// How the change that is being made goes into the undo history, when it isn't told by the time that passed.
+    var historyStep: HistoryStep?
+    /// A character that may complete a mark, until it is in the text.
+    var typedMark: String?
+    /// The caret was put somewhere by a change that isn't in the text view yet.
+    var needsSelectionSync = false
+
+    var isSelectionChangePending = false
+    private let textViewEvents = MarkdownTextViewEvents()
+
+    enum HistoryStep {
+        /// A step of its own.
+        case own
+        /// Typing: it is part of what is typed around it.
+        case typing
+    }
 
     // Pending keystroke log for completion in update listener
     private var pendingKeystrokeLog: PendingKeystrokeLog?
@@ -133,11 +169,14 @@ public final class MarkdownEditorContentView: UIView {
         // Initialize logger with configuration
         self.logger = MarkdownCommandLogger(loggingConfig: configuration.logging)
         
-        self.bridge = MarkdownLexicalBridge(logger: logger)
+        self.source = configuration.behavior.sourceFormatting == .preserved
+            ? MarkdownSourceDocument(syntax: MarkdownSyntax(configuration.features), spacing: configuration.theme.spacing)
+            : nil
+        self.bridge = MarkdownLexicalBridge(logger: logger, source: source)
         
         // Initialize Lexical components
         let theme = Self.createLexicalTheme(from: configuration.theme)
-        let plugins = Self.createPlugins(for: configuration.features)
+        let plugins = Self.createPlugins(for: configuration)
         
         let editorConfig = EditorConfig(theme: theme, plugins: plugins)
         self.lexicalView = LexicalView(
@@ -147,16 +186,21 @@ public final class MarkdownEditorContentView: UIView {
         self.identityCoordinator = MarkdownBlockIdentityCoordinator(editor: self.lexicalView.editor)
         
         super.init(frame: .zero)
-        self.blockLayout.attach(
-            lexicalView: self.lexicalView,
-            identityCoordinator: self.identityCoordinator,
-            updateOutsideHistory: { [weak self] update in
-                guard let self else { return }
-                self.isApplyingLayoutSpacing = true
-                defer { self.isApplyingLayoutSpacing = false }
-                try self.lexicalView.editor.update(update)
-            }
-        )
+        // Where every block is takes laying out the whole text after each change, so without a layout to tell it isn't looked up.
+        if source == nil || blockLayout != nil {
+            self.blockLayout.attach(
+                lexicalView: self.lexicalView,
+                identityCoordinator: self.identityCoordinator,
+                updateOutsideHistory: { [weak self] update in
+                    guard let self else { return }
+                    self.isApplyingLayoutSpacing = true
+                    defer { self.isApplyingLayoutSpacing = false }
+                    try self.lexicalView.editor.update(update)
+                }
+            )
+        }
+        textViewEvents.editor = self
+        lexicalView.delegate = textViewEvents
         setupContentView()
         
         bridge.connect(to: lexicalView.editor)
@@ -190,6 +234,7 @@ public final class MarkdownEditorContentView: UIView {
     // MARK: - Layout Override
     
     public override var intrinsicContentSize: CGSize {
+        guard !isScrollEnabled else { return CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
         // When scrolling is disabled, we need to calculate the actual text size
         let textView = lexicalView.textView
         
@@ -203,6 +248,7 @@ public final class MarkdownEditorContentView: UIView {
     
     public override func layoutSubviews() {
         super.layoutSubviews()
+        guard !isScrollEnabled else { return }
         
         // Calculate the actual size needed for the text
         let textView = lexicalView.textView
@@ -231,6 +277,7 @@ public final class MarkdownEditorContentView: UIView {
 
         do {
             try MarkdownImporter.importBlocks(document, into: lexicalView.editor)
+            source?.forget()
         } catch let error as MarkdownEditorError {
             return .failure(error)
         } catch {
@@ -259,7 +306,11 @@ public final class MarkdownEditorContentView: UIView {
         defer { isProgrammaticLoad = wasProgrammaticLoad }
 
         do {
-            try MarkdownImporter.importMarkdown(document.content, into: lexicalView.editor)
+            if let source {
+                try importSource(document.content, to: source)
+            } else {
+                try MarkdownImporter.importMarkdown(document.content, into: lexicalView.editor)
+            }
         } catch {
             return .failure(.invalidMarkdown(error.localizedDescription))
         }
@@ -290,7 +341,7 @@ public final class MarkdownEditorContentView: UIView {
             }
         }
 
-        canonicalizeSingleEmptyRootBlockIfNeeded()
+        if source == nil { canonicalizeSingleEmptyRootBlockIfNeeded() }
         syncNativeSelectionToLexicalSelection()
 
         // Refresh placeholder visibility after content load to prevent overlap when content is non-empty
@@ -335,12 +386,15 @@ public final class MarkdownEditorContentView: UIView {
     }
     
     public func applyFormatting(_ formatting: InlineFormatting) {
+        if source != nil { historyStep = .own }
+        defer { historyStep = nil }
         if case .failure(let error) = bridge.applyFormatting(formatting) {
             delegate?.markdownEditor(self, didEncounterError: error)
         }
     }
     
     public func setBlockType(_ blockType: MarkdownBlockType) {
+        if source != nil, setBlockTypeInSource(blockType) { return }
         if transformSelectedEmptyBlock(to: blockType) {
             updatePlaceholder()
             syncNativeSelectionToLexicalSelection()
@@ -480,7 +534,9 @@ public final class MarkdownEditorContentView: UIView {
     public func undo() {
         preserveEnclosingScrollPosition { [weak self] in
             guard let self else { return }
+            let before = self.textView.textStorage.string
             let handled = self.performUndo()
+            if self.source != nil, handled { self.placeCaret(changedFrom: before) }
             MarkdownLogger.editor("Undo handled=\(handled)", level: .debug, config: configuration.logging)
         }
     }
@@ -488,7 +544,9 @@ public final class MarkdownEditorContentView: UIView {
     public func redo() {
         preserveEnclosingScrollPosition { [weak self] in
             guard let self else { return }
+            let before = self.textView.textStorage.string
             let handled = self.performRedo()
+            if self.source != nil, handled { self.placeCaret(changedFrom: before) }
             MarkdownLogger.editor("Redo handled=\(handled)", level: .debug, config: configuration.logging)
         }
     }
@@ -634,6 +692,8 @@ public final class MarkdownEditorContentView: UIView {
             if contentChanged {
                 self.scheduleDeferredUpdateWork()
             }
+            self.finishSourceEdit()
+            self.scheduleSelectionChange()
         }
         commandHandlers.append(updateHandler)
         
@@ -650,6 +710,8 @@ public final class MarkdownEditorContentView: UIView {
         dirtyNodes: DirtyNodeMap,
         contentChanged: Bool
     ) {
+        let step = historyStep
+        historyStep = nil
         guard contentChanged else { return }
         guard let currentMarkdown = exportMarkdownForHistory() else { return }
 
@@ -672,6 +734,16 @@ public final class MarkdownEditorContentView: UIView {
             return
         }
 
+        if step == .own {
+            appendUndo(previousEditorState.clone(selection: nil))
+            lastHistoryChangeAt = nil
+            lastHistoryMarkdown = currentMarkdown
+            return
+        }
+
+        // Where only marks were read or a selection was anchored, the words are the same and there is nothing to take back.
+        if source != nil, previousMarkdown == currentMarkdown { return }
+
         let hasDirtyNodes = !dirtyNodes.isEmpty
         let markdownChanged = (previousMarkdown != currentMarkdown)
         let nodeMapCountChanged = (previousEditorState.getNodeMap().count != activeEditorState.getNodeMap().count)
@@ -689,16 +761,18 @@ public final class MarkdownEditorContentView: UIView {
             return now.timeIntervalSince(lastHistoryChangeAt) > Self.historyMergeDelay
         }()
 
-        if shouldStartNewGroup {
-            undoStack.append(previousEditorState.clone(selection: nil))
-            if undoStack.count > Self.maxHistoryEntries {
-                undoStack.removeFirst(undoStack.count - Self.maxHistoryEntries)
-            }
-            redoStack.removeAll()
-        }
+        if shouldStartNewGroup { appendUndo(previousEditorState.clone(selection: nil)) }
 
         lastHistoryChangeAt = now
         lastHistoryMarkdown = currentMarkdown
+    }
+
+    private func appendUndo(_ state: EditorState) {
+        undoStack.append(state)
+        if undoStack.count > Self.maxHistoryEntries {
+            undoStack.removeFirst(undoStack.count - Self.maxHistoryEntries)
+        }
+        redoStack.removeAll()
     }
 
     private func markExportDirty() {
@@ -751,6 +825,7 @@ public final class MarkdownEditorContentView: UIView {
                 self.delegate?.markdownEditor(self, didAutoSave: document)
             }
 
+            guard !self.isScrollEnabled else { return }
             self.invalidateIntrinsicContentSize()
             self.setNeedsLayout()
             self.superview?.setNeedsLayout()
@@ -768,7 +843,9 @@ public final class MarkdownEditorContentView: UIView {
                 // Capture before state for logging
                 let beforeSnapshot = logger.createSnapshot(from: self.lexicalView.editor)
 
-                if self.handleMarkdownPasteIfNeeded(text, beforeSnapshot: beforeSnapshot) {
+                if self.source != nil {
+                    if self.insertInSource(text) { return true }
+                } else if self.handleMarkdownPasteIfNeeded(text, beforeSnapshot: beforeSnapshot) {
                     return true
                 }
 
@@ -782,7 +859,7 @@ public final class MarkdownEditorContentView: UIView {
                 }
 
                 // Markdown shortcuts (space-triggered): block markers at the start of a paragraph.
-                if text == " ", self.handleMarkdownShortcutsIfNeeded(beforeSnapshot: beforeSnapshot) {
+                if text == " ", self.source == nil, self.handleMarkdownShortcutsIfNeeded(beforeSnapshot: beforeSnapshot) {
                     return true
                 }
                 
@@ -834,6 +911,8 @@ public final class MarkdownEditorContentView: UIView {
                     self.logKeystroke("Character: \(displayText)", beforeSnapshot: beforeSnapshot, action: "Insert text")
                 }
                 
+                if self.source != nil { return self.typeInSource(text) }
+
                 // Let Lexical handle normal text insertion
                 return false
             },
@@ -843,9 +922,9 @@ public final class MarkdownEditorContentView: UIView {
         let pasteHandler = lexicalView.editor.registerCommand(
             type: .paste,
             listener: { [weak self] payload in
-                guard let self,
-                      let pasteboard = payload as? UIPasteboard,
-                      let text = pasteboard.string else { return false }
+                guard let self, let pasteboard = payload as? UIPasteboard else { return false }
+                if self.source != nil { return self.pasteInSource(pasteboard) }
+                guard let text = pasteboard.string else { return false }
 
                 let beforeSnapshot = logger.createSnapshot(from: self.lexicalView.editor)
                 return self.handleMarkdownPasteIfNeeded(text, beforeSnapshot: beforeSnapshot)
@@ -869,7 +948,8 @@ public final class MarkdownEditorContentView: UIView {
             listener: { [weak self] payload in
                 guard let self = self,
                       let isBackwards = payload as? Bool else { return false }
-                
+                if self.source != nil, self.deleteInSource(isBackwards: isBackwards) { return true }
+
                 logger.logSimpleEvent("BACKSPACE_DETECTED", details: "Backspace key pressed via deleteCharacter")
                 
                 // Capture before state for logging
@@ -913,6 +993,9 @@ public final class MarkdownEditorContentView: UIView {
             listener: { [weak self] _ in
                 guard let self else { return false }
 
+                if self.source != nil { self.anchorSelectionInSource() }
+                self.scheduleSelectionChange()
+
                 if self.anchorSelectedEmptyBlockIfNeededWithinCurrentUpdate() {
                     self.isCanonicalizingSelectionAnchor = true
                     DispatchQueue.main.async { [weak self] in
@@ -933,9 +1016,17 @@ public final class MarkdownEditorContentView: UIView {
         commandHandlers.append(paragraphHandler)
         commandHandlers.append(backspaceHandler)
         commandHandlers.append(selectionChangeHandler)
+        if source != nil {
+            registerSourceCommandHandlers()
+            let undoManager = MarkdownEditorUndoManager()
+            undoManager.editor = self
+            lexicalView.textView.editorUndoManager = undoManager
+            lexicalView.drawMarks()
+        }
     }
 
     private func insertParagraphAndAnchorEmptyBlock() {
+        if source != nil, edit(.typing, { $0.breakLine() }) { return }
         try? lexicalView.editor.update {
             guard let selection = try? getSelection() as? RangeSelection else { return }
             let identityBefore = MarkdownBlockIdentity.captureRoot()
@@ -1005,7 +1096,7 @@ public final class MarkdownEditorContentView: UIView {
         }
     }
 
-    private func syncNativeSelectionToLexicalSelection() {
+    func syncNativeSelectionToLexicalSelection() {
         var nativeRange: NSRange?
         try? lexicalView.editor.read {
             guard let selection = try? getSelection() as? RangeSelection else { return }
@@ -1018,13 +1109,14 @@ public final class MarkdownEditorContentView: UIView {
         }
     }
 
-    private func syncUIKitTypingAttributesFromCaret() {
+    func syncUIKitTypingAttributesFromCaret() {
         let textView = lexicalView.textView
-        guard let attributedText = textView.attributedText,
-              attributedText.length > 0 else { return }
+        // The storage itself: `attributedText` copies the whole page.
+        let text: NSAttributedString = textView.textStorage
+        guard text.length > 0 else { return }
 
-        let location = caretAttributeLocation(for: textView.selectedRange.location, text: attributedText.string as NSString)
-        let attributes = attributedText.attributes(at: location, effectiveRange: nil)
+        let location = caretAttributeLocation(for: textView.selectedRange.location, text: text.string as NSString)
+        let attributes = text.attributes(at: location, effectiveRange: nil)
         textView.typingAttributes = attributes
     }
 
@@ -1534,7 +1626,8 @@ public final class MarkdownEditorContentView: UIView {
         _ = try? textNode.setText(cleaned)
 
         let p = Point(key: textNode.key, offset: clampedOffset, type: .text)
-        try? setSelection(RangeSelection(anchor: p, focus: p, format: TextFormat()))
+        // What was switched on for the words that come now stays on.
+        try? setSelection(RangeSelection(anchor: p, focus: p, format: source == nil ? TextFormat() : selection.format))
     }
 
     private func setupKeyboardNotifications() {
@@ -1633,54 +1726,26 @@ public final class MarkdownEditorContentView: UIView {
         // in TextView.caretRect(for:) based on actual line spacing at cursor position
         
         // Configure typography with line spacing and paragraph spacing (BEFORE and AFTER blocks)
-        theme.paragraph = [
-            .font: markdownTheme.typography.body,
-            .foregroundColor: markdownTheme.colors.text,
-            .lineSpacing: markdownTheme.spacing.lineSpacing,
-            .paragraphSpacing: markdownTheme.spacing.paragraphSpacing,
-            .paragraphSpacingBefore: markdownTheme.spacing.paragraphSpacingBefore
-        ]
-        
-        theme.setValue(.heading, forSubtype: "h1", value: [
-            .font: markdownTheme.typography.h1,
-            .foregroundColor: markdownTheme.colors.text,
-            .lineSpacing: markdownTheme.spacing.lineSpacing,
-            .paragraphSpacing: markdownTheme.spacing.headingSpacing,
-            .paragraphSpacingBefore: markdownTheme.spacing.headingSpacingBefore
-        ])
-        
-        theme.setValue(.heading, forSubtype: "h2", value: [
-            .font: markdownTheme.typography.h2,
-            .foregroundColor: markdownTheme.colors.text,
-            .lineSpacing: markdownTheme.spacing.lineSpacing,
-            .paragraphSpacing: markdownTheme.spacing.headingSpacing,
-            .paragraphSpacingBefore: markdownTheme.spacing.headingSpacingBefore
-        ])
-        
-        theme.setValue(.heading, forSubtype: "h3", value: [
-            .font: markdownTheme.typography.h3,
-            .foregroundColor: markdownTheme.colors.text,
-            .lineSpacing: markdownTheme.spacing.lineSpacing,
-            .paragraphSpacing: markdownTheme.spacing.headingSpacing,
-            .paragraphSpacingBefore: markdownTheme.spacing.headingSpacingBefore
-        ])
-        
-        theme.setValue(.heading, forSubtype: "h4", value: [
-            .font: markdownTheme.typography.h4,
-            .foregroundColor: markdownTheme.colors.text,
-            .lineSpacing: markdownTheme.spacing.lineSpacing,
-            .paragraphSpacing: markdownTheme.spacing.headingSpacing,
-            .paragraphSpacingBefore: markdownTheme.spacing.headingSpacingBefore
-        ])
-        
-        theme.setValue(.heading, forSubtype: "h5", value: [
-            .font: markdownTheme.typography.h5,
-            .foregroundColor: markdownTheme.colors.text,
-            .lineSpacing: markdownTheme.spacing.lineSpacing,
-            .paragraphSpacing: markdownTheme.spacing.headingSpacing,
-            .paragraphSpacingBefore: markdownTheme.spacing.headingSpacingBefore
-        ])
-        
+        let typography = markdownTheme.typography, spacing = markdownTheme.spacing
+        /// What the blocks have in common: their letters, and the lines those stand in.
+        func block(_ font: UIFont, lineHeight: CGFloat?, after: CGFloat, before: CGFloat? = nil) -> [NSAttributedString.Key: Any] {
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: markdownTheme.colors.text,
+                .lineSpacing: spacing.lineSpacing,
+                .paragraphSpacing: after
+            ]
+            if let before { attributes[.paragraphSpacingBefore] = before }
+            if let lineHeight { attributes[.fixedLineHeight] = lineHeight }
+            if typography.tracking != 0 { attributes[.kern] = typography.tracking * font.pointSize }
+            return attributes
+        }
+        theme.paragraph = block(typography.body, lineHeight: typography.bodyLineHeight, after: spacing.paragraphSpacing, before: spacing.paragraphSpacingBefore)
+        for (index, font) in [typography.h1, typography.h2, typography.h3, typography.h4, typography.h5].enumerated() {
+            let lineHeight = typography.headingLineHeights.indices.contains(index) ? typography.headingLineHeights[index] : nil
+            theme.setValue(.heading, forSubtype: "h\(index + 1)", value: block(font, lineHeight: lineHeight, after: spacing.headingSpacing, before: spacing.headingSpacingBefore))
+        }
+
         let codeBlockDrawing = CodeBlockCustomDrawingAttributes(
             background: markdownTheme.colors.codeBackground,
             border: markdownTheme.colors.codeBorder,
@@ -1715,27 +1780,25 @@ public final class MarkdownEditorContentView: UIView {
         ]
         
         // Configure list item spacing and bullet styling
-        theme.listItem = [
-            .font: markdownTheme.typography.body,
-            .foregroundColor: markdownTheme.colors.text,
-            .lineSpacing: markdownTheme.spacing.lineSpacing,
-            .paragraphSpacing: markdownTheme.spacing.listItemSpacing,  // Space between list items
-            .listSpacing: markdownTheme.spacing.listSpacing,  // Space after entire list
-            .bulletSizeIncrease: markdownTheme.spacing.bulletSizeIncrease,  // Bullet size increase
-            .bulletWeight: markdownTheme.spacing.bulletWeight.rawValue,  // Bullet font weight
-            .bulletVerticalOffset: markdownTheme.spacing.bulletVerticalOffset  // Bullet vertical positioning
-        ]
-        
+        var listItem = block(typography.body, lineHeight: typography.bodyLineHeight, after: spacing.listItemSpacing)  // Space between list items
+        listItem[.listSpacing] = spacing.listSpacing  // Space after entire list
+        listItem[.bulletSizeIncrease] = spacing.bulletSizeIncrease  // Bullet size increase
+        listItem[.bulletWeight] = spacing.bulletWeight.rawValue  // Bullet font weight
+        listItem[.bulletVerticalOffset] = spacing.bulletVerticalOffset  // Bullet vertical positioning
+        if let diameter = spacing.bulletDiameter { listItem[.bulletDiameter] = diameter }
+        theme.listItem = listItem
+
         return theme
     }
     
-    private static func createPlugins(for features: MarkdownFeatureSet) -> [Plugin] {
+    private static func createPlugins(for configuration: MarkdownEditorConfiguration) -> [Plugin] {
+        let features = configuration.features
         var plugins: [Plugin] = []
         
         // Always include markdown support
         plugins.append(LexicalMarkdown())
         
-        if features.contains(.lists) {
+        if !features.isDisjoint(with: [.lists, .bulletLists]) {
             plugins.append(ListPlugin())
         }
         
@@ -1744,7 +1807,7 @@ public final class MarkdownEditorContentView: UIView {
         }
         
         // Always add the zero-width space fix plugin for better list item deletion behavior
-        plugins.append(ZeroWidthSpaceFixPlugin())
+        plugins.append(ZeroWidthSpaceFixPlugin(handlesBackspace: configuration.behavior.sourceFormatting == .canonical))
         
         return plugins
     }
@@ -1771,7 +1834,7 @@ public final class MarkdownEditorContentView: UIView {
         textView.inputAccessoryView as? MarkdownCommandBarInputView
     }
     
-    private func updatePlaceholder() {
+    func updatePlaceholder() {
         // Apply placeholder to Lexical if available
         guard let placeholderText, !placeholderText.isEmpty else {
             // Clear by setting empty placeholder to avoid stale label
@@ -1859,12 +1922,7 @@ public final class MarkdownEditorContentView: UIView {
     }
 
     private func exportMarkdownForHistory() -> String? {
-        switch bridge.exportDocument() {
-        case .success(let doc):
-            return doc.content
-        case .failure:
-            return nil
-        }
+        (try? currentMarkdownExport().get())?.content
     }
 
     /// A loaded document replaces the one an active stream was editing, so the
@@ -2570,6 +2628,13 @@ public protocol MarkdownEditorDelegate: AnyObject {
     func markdownEditor(_ editor: any MarkdownEditorInterface, didAutoSave document: MarkdownDocument)
     func markdownEditor(_ editor: any MarkdownEditorInterface, didEncounterError error: MarkdownEditorError)
     func markdownEditor(_ editor: any MarkdownEditorInterface, didChangeEditingState isEditing: Bool)
+    /// The selection moved, or what is on at the caret changed. Not more than once per turn of the run loop.
+    func markdownEditorDidChangeSelection(_ editor: any MarkdownEditorInterface)
+    func markdownEditorDidBeginEditing(_ editor: any MarkdownEditorInterface)
+    func markdownEditorDidEndEditing(_ editor: any MarkdownEditorInterface)
+    /// The menu over selected text, or at the caret. Nil for the one the system suggests.
+    /// - Parameter range: In the text view.
+    func markdownEditor(_ editor: any MarkdownEditorInterface, menuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
 }
 
 // Provide default implementations
@@ -2579,6 +2644,10 @@ public extension MarkdownEditorDelegate {
     func markdownEditor(_ editor: any MarkdownEditorInterface, didAutoSave document: MarkdownDocument) {}
     func markdownEditor(_ editor: any MarkdownEditorInterface, didEncounterError error: MarkdownEditorError) {}
     func markdownEditor(_ editor: any MarkdownEditorInterface, didChangeEditingState isEditing: Bool) {}
+    func markdownEditorDidChangeSelection(_ editor: any MarkdownEditorInterface) {}
+    func markdownEditorDidBeginEditing(_ editor: any MarkdownEditorInterface) {}
+    func markdownEditorDidEndEditing(_ editor: any MarkdownEditorInterface) {}
+    func markdownEditor(_ editor: any MarkdownEditorInterface, menuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
 }
 
 // MARK: - Keystroke Logging Support

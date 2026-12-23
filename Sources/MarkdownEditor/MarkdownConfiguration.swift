@@ -98,10 +98,18 @@ public struct MarkdownFeatureSet: OptionSet {
     public static let quotes = MarkdownFeatureSet(rawValue: 1 << 3)
     public static let links = MarkdownFeatureSet(rawValue: 1 << 4)
     public static let inlineFormatting = MarkdownFeatureSet(rawValue: 1 << 5)
+    /// Bullet lists without numbered ones. Part of `lists`.
+    public static let bulletLists = MarkdownFeatureSet(rawValue: 1 << 6)
+    /// Bold and italics alone. Part of `inlineFormatting`.
+    public static let emphasis = MarkdownFeatureSet(rawValue: 1 << 7)
     
     public static let standard: MarkdownFeatureSet = [
         .headers, .lists, .codeBlocks, .quotes, .links, .inlineFormatting
     ]
+
+    /// Headings, bullet lists, bold and italics: what a page of plain writing needs. With `SourceFormatting.preserved`,
+    /// everything else stays the text it is.
+    public static let writing: MarkdownFeatureSet = [.headers, .bulletLists, .emphasis]
     
     public init(rawValue: Int) {
         self.rawValue = rawValue
@@ -182,7 +190,17 @@ public struct EditorBehavior {
     public let smartQuotes: Bool
     public let returnKeyBehavior: ReturnKeyBehavior
     public let startWithTitle: Bool
-    
+    public let sourceFormatting: SourceFormatting
+
+    /// How Markdown is written back.
+    public enum SourceFormatting {
+        /// The whole document in one style, whatever it was read from.
+        case canonical
+        /// Every block as it was read, down to its blank lines, until it is edited. Lines are blocks of their own, text is never
+        /// escaped, and only the syntax of the enabled features means something. Bold and italics can go over several blocks.
+        case preserved
+    }
+
     public enum ReturnKeyBehavior {
         case insertLineBreak
         case insertParagraph
@@ -194,13 +212,15 @@ public struct EditorBehavior {
         autoCorrection: Bool,
         smartQuotes: Bool,
         returnKeyBehavior: ReturnKeyBehavior,
-        startWithTitle: Bool = true
+        startWithTitle: Bool = true,
+        sourceFormatting: SourceFormatting = .canonical
     ) {
         self.autoSave = autoSave
         self.autoCorrection = autoCorrection
         self.smartQuotes = smartQuotes
         self.returnKeyBehavior = returnKeyBehavior
         self.startWithTitle = startWithTitle
+        self.sourceFormatting = sourceFormatting
     }
     
     public static let `default` = EditorBehavior(

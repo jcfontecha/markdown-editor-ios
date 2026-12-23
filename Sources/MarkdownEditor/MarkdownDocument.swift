@@ -12,6 +12,16 @@ public struct MarkdownDocument {
     }
 }
 
+extension MarkdownDocument {
+    /// The words without what makes them headings, lists, bold and so on, for a place that shows no Markdown. A mark that isn't one
+    /// stays, as in `2 * 3 * 4`. The line breaks between blocks are those of the Markdown.
+    /// - Parameter features: What counts as Markdown. It reads the text as an editor with these does, when that has
+    ///   `SourceFormatting.preserved`.
+    public func plainText(features: MarkdownFeatureSet = .standard) -> String {
+        MarkdownSource(content, syntax: MarkdownSyntax(features)).plainText
+    }
+}
+
 /// Metadata associated with a markdown document
 public struct DocumentMetadata: Equatable, Codable, Sendable {
     public let createdAt: Date

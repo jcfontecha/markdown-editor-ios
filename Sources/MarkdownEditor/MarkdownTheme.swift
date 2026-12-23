@@ -107,6 +107,12 @@ public struct TypographyTheme {
     public let h4: UIFont
     public let h5: UIFont
     public let code: UIFont
+    /// How high every line of a paragraph or a list is, with its letters in the middle. Nil for the font's own height.
+    public let bodyLineHeight: CGFloat?
+    /// The same for the headings, from the first level on.
+    public let headingLineHeights: [CGFloat]
+    /// Added between letters, in parts of the font's size.
+    public let tracking: CGFloat
     
     public init(
         body: UIFont,
@@ -115,7 +121,10 @@ public struct TypographyTheme {
         h3: UIFont,
         h4: UIFont,
         h5: UIFont,
-        code: UIFont
+        code: UIFont,
+        bodyLineHeight: CGFloat? = nil,
+        headingLineHeights: [CGFloat] = [],
+        tracking: CGFloat = 0
     ) {
         self.body = body
         self.h1 = h1
@@ -124,6 +133,9 @@ public struct TypographyTheme {
         self.h4 = h4
         self.h5 = h5
         self.code = code
+        self.bodyLineHeight = bodyLineHeight
+        self.headingLineHeights = headingLineHeights
+        self.tracking = tracking
     }
     
     public static let `default` = TypographyTheme(
@@ -201,6 +213,7 @@ public struct SpacingTheme {
     public let bulletSizeIncrease: CGFloat  // Points to add to bullet font size
     public let bulletWeight: UIFont.Weight  // Font weight for bullets
     public let bulletVerticalOffset: CGFloat  // Vertical offset to compensate for larger bullets (negative = up)
+    public let bulletDiameter: CGFloat?  // Draws bullets as dots of this size in the middle of the line, instead of as characters
     
     // Cursor styling
     public let cursorHeightMultiplier: CGFloat  // Multiplier for cursor height relative to font size (e.g., 1.2)
@@ -226,7 +239,8 @@ public struct SpacingTheme {
         cursorHeightMultiplier: CGFloat,
         cursorVerticalOffset: CGFloat,
         cursorYOffsetH2: CGFloat = 12.0,
-        cursorYOffsetH3: CGFloat = 11.0
+        cursorYOffsetH3: CGFloat = 11.0,
+        bulletDiameter: CGFloat? = nil
     ) {
         self.lineSpacing = lineSpacing
         self.paragraphSpacing = paragraphSpacing
@@ -246,6 +260,7 @@ public struct SpacingTheme {
         self.cursorVerticalOffset = cursorVerticalOffset
         self.cursorYOffsetH2 = cursorYOffsetH2
         self.cursorYOffsetH3 = cursorYOffsetH3
+        self.bulletDiameter = bulletDiameter
     }
     
     public static let `default` = SpacingTheme(

@@ -92,6 +92,11 @@ Sources/MarkdownEditor/
 ├── MarkdownCursorDelegate.swift      # Cursor customization hook
 ├── MarkdownDocument.swift            # Document model + metadata
 ├── MarkdownImporter.swift            # Markdown → Lexical nodes
+├── MarkdownSource.swift              # Markdown ↔ rows that keep how they were written (SourceFormatting.preserved)
+├── MarkdownPage.swift                # Editing rules over those rows
+├── MarkdownSourceDocument.swift      # Rows ↔ Lexical nodes
+├── MarkdownSourceEditing.swift       # updateMarkdown, marks, typing and paste over preserved source
+├── MarkdownEditorEvents.swift        # Focus, selection, edit menu and system undo
 ├── StreamingReplacementEditing.swift # Streaming session API + fuzzy matching
 ├── StreamingTextSmoother.swift       # Streaming display pacing
 ├── MarkdownCommandLogger.swift       # Structured operation logging
