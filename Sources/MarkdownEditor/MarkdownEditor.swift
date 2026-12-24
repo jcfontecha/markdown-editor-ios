@@ -109,6 +109,9 @@ public final class MarkdownEditorContentView: UIView {
     // Streaming append session (single active session)
     private var appendSessionState: AppendSessionState?
 
+    /// The gaps kept open, and the nodes their paragraph is and was.
+    var gaps: [(gap: MarkdownGap, keys: [NodeKey])] = []
+
     // Unified undo/redo history. We snapshot Lexical EditorState so we can restore without re-importing markdown.
     var undoStack: [EditorState] = []
     var redoStack: [EditorState] = []
@@ -686,6 +689,7 @@ public final class MarkdownEditorContentView: UIView {
                 dirtyNodes: dirtyNodes
             )
             self.markExportDirty()
+            if !self.gaps.isEmpty { self.showGaps() }
             
             // Complete any pending keystroke logging first (before syncing domain state)
             if self.pendingKeystrokeLog != nil {

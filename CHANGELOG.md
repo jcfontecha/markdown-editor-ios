@@ -6,6 +6,7 @@
 - `MarkdownFeatureSet.writing`, `.bulletLists` and `.emphasis`, and `MarkdownDocument.plainText(features:)`.
 - `updateMarkdown(_:isUndoable:)`: a change from outside can be one step of the undo history.
 - `updateMarkdown(_:)`, `setMarks(_:)` and `textRanges(ofMarkdown:)` for changing and marking the text from outside.
+- `setGaps(_:)`: room below a paragraph with a view over it, which is never part of the text.
 - Themes: fixed line heights, tracking, and bullets drawn as dots.
 - Delegate: selection, focus and edit menu, each with a default.
 - Fixed: a content view with no command bar recursed forever when asked for its accessory view.

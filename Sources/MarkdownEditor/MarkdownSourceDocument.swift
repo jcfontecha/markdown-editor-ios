@@ -201,6 +201,16 @@ final class MarkdownSourceDocument {
         return found
     }
 
+    /// The lines that places in the Markdown are in, or in the line breaks after.
+    func keys(at places: [Int], in lines: [Line]) -> [NodeKey] {
+        var (starts, end) = ([Int](), headNow(lines).utf16.count)
+        for line in lines {
+            starts.append(end)
+            end += line.row.source.utf16.count + line.row.gap.utf16.count
+        }
+        return lines.isEmpty ? [] : places.map { place in lines[starts.lastIndex { $0 <= place } ?? 0].key }
+    }
+
     // MARK: - The caret
 
     /// Where the selection is, in lines and in their text without anchors.
