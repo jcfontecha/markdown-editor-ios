@@ -222,6 +222,8 @@ public final class MarkdownEditorContentView: PlatformView {
         
         #if canImport(UIKit)
         setupCommandBar()
+        #else
+        applyBehavior(configuration.behavior)
         #endif
         setupEditorListeners()
     }

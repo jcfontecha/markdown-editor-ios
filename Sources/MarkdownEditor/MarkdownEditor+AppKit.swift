@@ -20,6 +20,15 @@ extension MarkdownEditorContentView {
         super.layout()
         followContentSize()
     }
+
+    /// Never more than the system settings allow.
+    func applyBehavior(_ behavior: EditorBehavior) {
+        textView.isContinuousSpellCheckingEnabled = behavior.autoCorrection
+        textView.isAutomaticSpellingCorrectionEnabled = behavior.autoCorrection && NSSpellChecker.isAutomaticSpellingCorrectionEnabled
+        textView.isAutomaticTextReplacementEnabled = behavior.autoCorrection && NSSpellChecker.isAutomaticTextReplacementEnabled
+        textView.isAutomaticQuoteSubstitutionEnabled = behavior.smartQuotes && NSSpellChecker.isAutomaticQuoteSubstitutionEnabled
+        textView.isAutomaticDashSubstitutionEnabled = behavior.smartQuotes && NSSpellChecker.isAutomaticDashSubstitutionEnabled
+    }
 }
 
 extension MarkdownEditorView {

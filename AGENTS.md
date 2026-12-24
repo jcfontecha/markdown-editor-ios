@@ -1,6 +1,6 @@
 ## Repo context (MarkdownEditor)
 
-This repo is an iOS-focused Swift Package + demo app that wraps/extends **Lexical (lexical-ios)**. Most “editor engine” behavior (nodes, selection, commands, plugins) ultimately comes from Lexical, and this repo primarily provides the MarkdownEditor API surface + integrations on top.
+This repo is a Swift Package for iOS and macOS + an iOS demo app that wraps/extends **Lexical (lexical-ios)**. Most “editor engine” behavior (nodes, selection, commands, plugins) ultimately comes from Lexical, and this repo primarily provides the MarkdownEditor API surface + integrations on top.
 
 ### Where the code lives
 
@@ -35,6 +35,12 @@ Common commands:
   - `make build`
 - Use verbose `xcodebuild` output when needed:
   - `make build demo-app --verbose`
+
+- Build and test natively on macOS (AppKit), in a minute and without a simulator:
+  - `swift build`, `swift test`
+
+The two platforms share everything but the view layer. `#if canImport(UIKit)` is only for what one of them really does differently; names
+that differ go in `Platform.swift` here and in lexical-ios. The tests are shared too: `AppKitNames.swift` gives them UIKit's names on the Mac.
 
 Open in Xcode:
 

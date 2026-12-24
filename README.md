@@ -1,8 +1,9 @@
-# MarkdownEditor for iOS
+# MarkdownEditor for iOS and macOS
 
-An iOS-focused WYSIWYG markdown editor built on [Lexical-iOS](https://github.com/jcfontecha/lexical-ios) with a Swift API designed for app integration.
+A WYSIWYG markdown editor for UIKit and AppKit, built on [Lexical-iOS](https://github.com/jcfontecha/lexical-ios) with a Swift API designed for app integration.
 
 ![iOS](https://img.shields.io/badge/iOS-17.0%2B-blue.svg)
+![macOS](https://img.shields.io/badge/macOS-14.0%2B-blue.svg)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange.svg)
 ![Swift Package Manager](https://img.shields.io/badge/Swift%20Package%20Manager-compatible-brightgreen.svg)
 
@@ -10,7 +11,7 @@ An iOS-focused WYSIWYG markdown editor built on [Lexical-iOS](https://github.com
 
 `MarkdownEditor` ships two supported entry points:
 
-- `MarkdownEditorView` (UIKit)
+- `MarkdownEditorView` (a `UIView` on iOS, an `NSView` on macOS)
 - `MarkdownEditor` (SwiftUI)
 
 Lexical is the single source of truth; a thin internal bridge owns formatting, block-type, smart-backspace, and export operations on top of it.
@@ -18,7 +19,7 @@ Lexical is the single source of truth; a thin internal bridge owns formatting, b
 ## Key Features
 
 - ⚡ Real-time WYSIWYG markdown editing
-- 🧱 Optional SwiftUI wrapper with UIKit implementation under the hood
+- 🧱 Optional SwiftUI wrapper with the UIKit or AppKit view under the hood
 - 🎨 Theme system with spacing and typography customization
 - 📚 Built-in list and block styling presets
 - 📐 Stable top-level block IDs and row geometry for companion interfaces
@@ -28,7 +29,7 @@ Lexical is the single source of truth; a thin internal bridge owns formatting, b
 
 ## Requirements
 
-- iOS 17.0+
+- iOS 17.0+ or macOS 14.0+
 - Xcode 15.0+
 - Swift 5.9+
 
@@ -116,9 +117,31 @@ For a content-only UIKit surface (no internal scroll container), use:
 - `MarkdownEditorContentView` in place of `MarkdownEditorView`.
 - `isScrollEnabled: false` on the SwiftUI wrapper.
 
+### AppKit
+
+The Mac has the same views, with the same configuration, delegate and Markdown calls, around a real `NSTextView`: the keys, menus, input methods, spelling and dragging of the system work on the text as it shows.
+
+```swift
+import AppKit
+import MarkdownEditor
+
+let editor = MarkdownEditorView()
+editor.frame = window.contentView!.bounds
+editor.autoresizingMask = [.width, .height]
+window.contentView?.addSubview(editor)
+window.makeFirstResponder(editor.textView)
+_ = editor.loadMarkdown(MarkdownDocument(content: "# Title\n\nWords"))
+```
+
+- `scrollView` is what the text scrolls in. Its `contentInsets` keep room for what lies over the text. `MarkdownEditorContentView` has it too while `isScrollEnabled` is on. Off, the view is as high as its text.
+- `textView` is an `NSTextView`. `textContainerInsets` is the room around the text, for each side on its own, and `caretRect(at:)` says where the caret is.
+- Undo is in the Edit menu through `undo:` and `redo:`, which the text view answers.
+- `autoCorrection` and `smartQuotes` do no more than the system settings allow.
+- The command bar, the input accessory and the cursor delegate are for touch, and only on iOS.
+
 ## Core Components
 
-- `MarkdownEditorView`: Full-screen iOS text editor component
+- `MarkdownEditorView`: Full-screen text editor component
 - `MarkdownEditorContentView`: Embeddable content view when you manage scrolling yourself
 - `MarkdownEditorLayout`: Lexical-free block identity, geometry, observation, and minimum-height façade
 - `MarkdownCommandBar`: Optional glass keyboard command bar for format actions
@@ -334,7 +357,9 @@ MarkdownEditor/
 │   └── MarkdownEditor/
 │       ├── MarkdownConfiguration.swift
 │       ├── MarkdownDocument.swift
-│       ├── MarkdownEditor.swift          # UIKit surface + protocolized interface
+│       ├── MarkdownEditor.swift          # The view + protocolized interface
+│       ├── MarkdownEditor+AppKit.swift   # What only the Mac's view does
+│       ├── Platform.swift                # The names the two platforms share
 │       ├── MarkdownTheme.swift
 │       ├── StreamingReplacementEditing.swift
 │       ├── StreamingTextSmoother.swift
