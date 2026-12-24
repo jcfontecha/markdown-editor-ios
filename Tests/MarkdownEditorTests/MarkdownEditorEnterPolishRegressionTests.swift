@@ -95,6 +95,13 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
 
         let baseline = capturePerLineMidYs()
         XCTAssertGreaterThanOrEqual(baseline.count, 2, "Setup should produce at least two line fragments")
+        #if canImport(UIKit)
+        let expected = baseline
+        #else
+        // The Mac has laid out every line, so the last one gets the room below its paragraph, as in the tests above.
+        var expected = baseline
+        expected[expected.count - 1] += MarkdownEditorConfiguration.default.theme.spacing.paragraphSpacing / 2
+        #endif
 
         for press in 1...3 {
             typeText("\n")
@@ -104,10 +111,10 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
 
             for index in 0..<comparable {
                 XCTAssertEqual(
-                    baseline[index],
+                    expected[index],
                     after[index],
                     accuracy: 0.5,
-                    "Press \(press): line \(index) drifted from \(baseline[index]) to \(after[index]) — prior content shifted vertically."
+                    "Press \(press): line \(index) drifted from \(expected[index]) to \(after[index]) — prior content shifted vertically."
                 )
             }
         }

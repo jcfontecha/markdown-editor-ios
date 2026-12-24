@@ -46,12 +46,17 @@ struct TestTextRange: Equatable { let start: TestTextPosition, end: TestTextPosi
 struct TestSelectionRect { var rect: CGRect, containsStart = false, containsEnd = false }
 
 extension TextView {
-    /// The Mac has no handles. The ends are where the carets are.
+    /// The Mac has no handles. The ends are where the carets are, and the last one is as high as the last letter selected.
     func selectionRects(for range: TestTextRange) -> [TestSelectionRect] {
         let rects = highlight(of: NSRange(location: range.start.offset, length: range.end.offset - range.start.offset))
         func end(_ caret: CGRect) -> CGRect { CGRect(x: caret.minX, y: caret.minY, width: 0, height: caret.height) }
+        var last = end(caretRect(at: range.end.offset, affinity: .upstream))
+        if range.end.offset > range.start.offset, let letters = layouter.letterHeight(at: range.end.offset - 1) {
+            last.origin.y = room.top + letters.lowerBound
+            last.size.height = letters.upperBound - letters.lowerBound
+        }
         return [TestSelectionRect(rect: end(caretRect(at: range.start.offset)), containsStart: true)] + rects.map { TestSelectionRect(rect: $0) }
-            + [TestSelectionRect(rect: end(caretRect(at: range.end.offset, affinity: .upstream)), containsEnd: true)]
+            + [TestSelectionRect(rect: last, containsEnd: true)]
     }
 
     /// AppKit's `font` is the first letter's.
@@ -127,7 +132,7 @@ extension UITextView {
 }
 #endif
 
-extension TextView {
+extension UITextView {
     /// The text view is in a scroll view on the Mac.
     var lexicalView: LexicalView {
         var view = superview
