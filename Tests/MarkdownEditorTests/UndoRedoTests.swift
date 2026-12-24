@@ -48,6 +48,26 @@ final class UndoRedoTests: MarkdownTestCase {
         XCTAssertTrue(afterRedo.contains("A slower red fox"))
     }
 
+    func testUndoRedo_updateFromOutside_isSingleStep() throws {
+        let editor = MarkdownEditorContentView()
+        func markdown() -> String? { editor.exportMarkdown().value?.content }
+        _ = editor.loadMarkdown(MarkdownDocument(content: "Hello"))
+        editor.textView.insertText("!")
+        let typed = markdown()
+
+        XCTAssertTrue(editor.updateMarkdown("Hello!\n\nMore words.", isUndoable: true))
+        let updated = try XCTUnwrap(markdown())
+        XCTAssertTrue(updated.contains("More words."))
+
+        editor.undo()
+        XCTAssertEqual(markdown(), typed)
+        editor.undo()
+        XCTAssertEqual(markdown(), "Hello")
+        editor.redo()
+        editor.redo()
+        XCTAssertEqual(markdown(), updated)
+    }
+
     func testUndoRedo_newlineIsUndoable() throws {
         let initial = MarkdownDocument(content: "Hello")
         _ = markdownEditor.loadMarkdown(initial)

@@ -350,6 +350,75 @@ final class MarkdownSourceEditorTests: XCTestCase {
         XCTAssertEqual(shown, "One\nSome more words of it all.\na list\nwith two\nEnd.")
     }
 
+    /// Words that come later, while the person goes on writing.
+    func testAnUpdateThatCanBeTakenBack() {
+        load("one\n\ntwo", caretAfter: "two")
+        type(" and")
+        XCTAssertTrue(editor.updateMarkdown("one\n\n**New** words.\n\nMore of them.\n\ntwo and", isUndoable: true))
+        XCTAssertEqual(caret, "two and|")
+        type(" three")
+        XCTAssertEqual(markdown, "one\n\n**New** words.\n\nMore of them.\n\ntwo and three")
+
+        editor.undo()
+        XCTAssertEqual(markdown, "one\n\n**New** words.\n\nMore of them.\n\ntwo and", "what was typed after it is a step of its own")
+        editor.undo()
+        XCTAssertEqual(markdown, "one\n\ntwo and", "all of the words go at once, and only they")
+        editor.undo()
+        XCTAssertEqual(markdown, "one\n\ntwo", "what was typed before is still to be taken back")
+        for step in ["one\n\ntwo and", "one\n\n**New** words.\n\nMore of them.\n\ntwo and", "one\n\n**New** words.\n\nMore of them.\n\ntwo and three"] {
+            editor.redo()
+            XCTAssertEqual(markdown, step)
+        }
+    }
+
+    func testAnUpdateInTheMiddleOfALineCanBeTakenBack() {
+        load("- the fox\n- a *dog*", caretAfter: "the ")
+        XCTAssertTrue(editor.updateMarkdown("- the quick\n\nbrown fox\n- a *dog*", isUndoable: true))
+        XCTAssertEqual(markdown, "- the quick\n\nbrown fox\n- a *dog*")
+        editor.undo()
+        XCTAssertEqual(markdown, "- the fox\n- a *dog*")
+        XCTAssertEqual(look(of: view), look(ofNew: markdown))
+        type("!")
+        XCTAssertEqual(markdown.filter { $0 == "!" }.count, 1)
+    }
+
+    func testAnUpdateOnAnEmptyPageCanBeTakenBack() {
+        load("")
+        XCTAssertTrue(editor.updateMarkdown("Words.", isUndoable: true))
+        editor.undo()
+        XCTAssertEqual(markdown, "")
+        type("a")
+        XCTAssertEqual(markdown, "a")
+    }
+
+    func testAnUpdateThatChangesNothingIsNoStep() {
+        load("one", caretAfter: "one")
+        type("!")
+        XCTAssertTrue(editor.updateMarkdown("one!", isUndoable: true))
+        editor.undo()
+        XCTAssertEqual(markdown, "one")
+    }
+
+    func testAnUpdateWaitsForLettersThatArePutTogether() {
+        load("a", caretAfter: "a")
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+        XCTAssertFalse(editor.updateMarkdown("other", isUndoable: true))
+        view.unmarkText()
+        XCTAssertEqual(markdown, "aか")
+        XCTAssertTrue(editor.updateMarkdown("aか\n\nother", isUndoable: true))
+        editor.undo()
+        XCTAssertEqual(markdown, "aか")
+    }
+
+    func testAnUpdateThatCantBeTakenBackStartsAnew() {
+        load("one", caretAfter: "one")
+        type("!")
+        XCTAssertTrue(editor.updateMarkdown("one! two", isUndoable: true))
+        XCTAssertTrue(editor.updateMarkdown("three"))
+        editor.undo()
+        XCTAssertEqual(markdown, "three")
+    }
+
     // MARK: - Places and marks
 
     func testPlaces() {

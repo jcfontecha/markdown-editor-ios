@@ -267,7 +267,18 @@ public final class MarkdownEditorContentView: UIView {
     // MARK: - Public API
     
     public func loadMarkdown(_ document: MarkdownDocument) -> MarkdownEditorResult<Void> {
-        return loadMarkdownInternal(document, resetHistory: true)
+        return loadMarkdown(document, isUndoable: false)
+    }
+
+    /// - Parameter isUndoable: As one step of the undo history, instead of the start of a new one.
+    func loadMarkdown(_ document: MarkdownDocument, isUndoable: Bool) -> MarkdownEditorResult<Void> {
+        let before = lexicalView.editor.getEditorState().clone(selection: nil)
+        let result = loadMarkdownInternal(document, resetHistory: !isUndoable)
+        if isUndoable, result.value != nil {
+            appendUndo(before)
+            lastHistoryChangeAt = nil
+        }
+        return result
     }
 
     public func loadBlocks(_ document: MarkdownBlockDocument) -> MarkdownEditorResult<Void> {
