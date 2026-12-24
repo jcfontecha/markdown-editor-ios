@@ -95,6 +95,13 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
 
         let baseline = capturePerLineMidYs()
         XCTAssertGreaterThanOrEqual(baseline.count, 2, "Setup should produce at least two line fragments")
+        #if canImport(UIKit)
+        let expected = baseline
+        #else
+        // The Mac has laid out every line, so the last one gets the room below its paragraph, as in the tests above.
+        var expected = baseline
+        expected[expected.count - 1] += MarkdownEditorConfiguration.default.theme.spacing.paragraphSpacing / 2
+        #endif
 
         for press in 1...3 {
             typeText("\n")
@@ -104,10 +111,10 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
 
             for index in 0..<comparable {
                 XCTAssertEqual(
-                    baseline[index],
+                    expected[index],
                     after[index],
                     accuracy: 0.5,
-                    "Press \(press): line \(index) drifted from \(baseline[index]) to \(after[index]) — prior content shifted vertically."
+                    "Press \(press): line \(index) drifted from \(expected[index]) to \(after[index]) — prior content shifted vertically."
                 )
             }
         }
@@ -287,9 +294,9 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
 
         let textView = markdownEditor.textView
         let sampler = EnterCaretSampler(textView: textView)
-        let previousDelegate = textView.layoutManager.delegate
-        textView.layoutManager.delegate = sampler
-        defer { textView.layoutManager.delegate = previousDelegate }
+        let previousDelegate = textView.layouter.delegate
+        textView.layouter.delegate = sampler
+        defer { textView.layouter.delegate = previousDelegate }
 
         textView.insertText("\n")
         flushLayout()
@@ -346,26 +353,26 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
         let textView = markdownEditor.textView
         guard let attributedText = textView.attributedText, attributedText.length > 0 else { return 0 }
         let clamped = min(max(0, location), attributedText.length - 1)
-        textView.layoutManager.ensureLayout(for: textView.textContainer)
-        let glyphIndex = textView.layoutManager.glyphIndexForCharacter(at: clamped)
-        guard glyphIndex < textView.layoutManager.numberOfGlyphs else { return 0 }
-        let used = textView.layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-        return textView.textContainerInset.top + used.midY
+        textView.layouter.ensureLayout(for: textView.container)
+        let glyphIndex = textView.layouter.glyphIndexForCharacter(at: clamped)
+        guard glyphIndex < textView.layouter.numberOfGlyphs else { return 0 }
+        let used = textView.layouter.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        return textView.room.top + used.midY
     }
 
     /// For each visual line in the text view, the midY of its line fragment.
     private func capturePerLineMidYs() -> [CGFloat] {
         let textView = markdownEditor.textView
         guard let attributedText = textView.attributedText, attributedText.length > 0 else { return [] }
-        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        textView.layouter.ensureLayout(for: textView.container)
 
         var midYs: [CGFloat] = []
         var glyphIndex = 0
-        let totalGlyphs = textView.layoutManager.numberOfGlyphs
+        let totalGlyphs = textView.layouter.numberOfGlyphs
         while glyphIndex < totalGlyphs {
             var effectiveRange = NSRange(location: 0, length: 0)
-            let used = textView.layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
-            midYs.append(textView.textContainerInset.top + used.midY)
+            let used = textView.layouter.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
+            midYs.append(textView.room.top + used.midY)
             guard effectiveRange.length > 0 else { break }
             glyphIndex = effectiveRange.upperBound
         }
@@ -378,7 +385,7 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
         XCTAssertNotEqual(visibleRange.location, NSNotFound, "Missing visible text \(text)")
         let clampedOffset = min(max(offset, 0), visibleRange.length)
         markdownEditor.textView.selectedRange = NSRange(location: visibleRange.location + clampedOffset, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         syncNativeSelectionFromLexicalForTests()
         flushLayout()

@@ -8,18 +8,22 @@
 
 import Lexical
 import LexicalListPlugin
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// How a stretch of the Markdown stands out from the rest. Nothing of it is in the text, and it is gone when the text changes.
 public struct MarkdownMark {
     /// In UTF-16 of the exported Markdown.
     public let range: NSRange
     /// Bullets have the color of the start of their line.
-    public let textColor: UIColor?
+    public let textColor: PlatformColor?
     /// Behind the words, with round corners.
-    public let background: UIColor?
+    public let background: PlatformColor?
 
-    public init(range: NSRange, textColor: UIColor? = nil, background: UIColor? = nil) {
+    public init(range: NSRange, textColor: PlatformColor? = nil, background: PlatformColor? = nil) {
         (self.range, self.textColor, self.background) = (range, textColor, background)
     }
 }
@@ -34,9 +38,9 @@ public struct MarkdownGap {
     public let height: CGFloat
     /// Gets the width of the text and the height of the gap, and the touches there. VoiceOver reads its `accessibilityLabel` where it
     /// stands on the page.
-    public let view: UIView
+    public let view: PlatformView
 
-    public init(after place: Int, height: CGFloat, view: UIView) {
+    public init(after place: Int, height: CGFloat, view: PlatformView) {
         (self.place, self.height, self.view) = (place, height, view)
     }
 }
@@ -249,7 +253,7 @@ extension MarkdownEditorContentView {
     /// - Returns: False when it is in a line, where Lexical takes it out.
     func deleteInSource(isBackwards: Bool) -> Bool {
         if isOverLines { return edit(.typing) { $0.removeRows() } }
-        let text = textView.textStorage.string as NSString, place = textView.selectedRange
+        let text = textView.storage.string as NSString, place = textView.selectedRange
         guard isBackwards, place.length == 0 else { return false }
         let isStart = place.location == 0 || [0x0A, 0x200B].contains(text.character(at: place.location - 1))
         return isStart && edit(.typing) { $0.joinBack() }
@@ -257,23 +261,23 @@ extension MarkdownEditorContentView {
 
     private var isOverLines: Bool {
         let range = textView.selectedRange
-        return range.length > 0 && (textView.textStorage.string as NSString).rangeOfCharacter(from: .newlines, range: range).location != NSNotFound
+        return range.length > 0 && (textView.storage.string as NSString).rangeOfCharacter(from: .newlines, range: range).location != NSNotFound
     }
 
-    func pasteInSource(_ pasteboard: UIPasteboard) -> Bool {
-        let markdown = pasteboard.data(forPasteboardType: Self.markdownType).flatMap { String(data: $0, encoding: .utf8) }
-        guard let text = markdown ?? pasteboard.string, !text.isEmpty else { return true }
+    func pasteInSource(_ pasteboard: PlatformPasteboard) -> Bool {
+        let markdown = pasteboard.contents(as: Self.markdownType).flatMap { String(data: $0, encoding: .utf8) }
+        guard let text = markdown ?? pasteboard.text, !text.isEmpty else { return true }
         return edit(.own) { $0.paste(text); return true }
     }
 
     private static let markdownType = "net.daringfireball.markdown"
 
     private func copySource(to payload: Any?) -> Bool {
-        guard let source, let pasteboard = payload as? UIPasteboard,
+        guard let source, let pasteboard = payload as? PlatformPasteboard,
               let selected = try? source.read(lexicalView.editor, { lines in
                   source.selection(in: lines).map { MarkdownPage(rows: lines.map(\.row), anchor: $0.anchor, focus: $0.focus, syntax: source.syntax).selected }
               }), !selected.words.isEmpty else { return true }
-        pasteboard.items = [["public.utf8-plain-text": selected.words, Self.markdownType: Data(selected.markdown.utf8)]]
+        pasteboard.set(selected.words, and: Data(selected.markdown.utf8), as: Self.markdownType)
         return true
     }
 
@@ -333,10 +337,10 @@ extension LexicalView {
     /// Draws the backgrounds of marks.
     func drawMarks() {
         try? editor.registerCustomDrawing(customAttribute: .markdownMark, layer: .background, granularity: .characterRuns) { _, color, layout, _, characters, _, rect, _ in
-            guard let color = color as? UIColor, rect.width > 0 else { return }
+            guard let color = color as? PlatformColor, rect.width > 0 else { return }
             let height = (layout.textStorage?.attribute(.fixedLineHeight, at: characters.location, effectiveRange: nil) as? CGFloat) ?? rect.height
             color.setFill()
-            UIBezierPath(roundedRect: CGRect(x: rect.minX - 4, y: rect.minY + 1, width: rect.width + 8, height: height - 2), cornerRadius: 5).fill()
+            PlatformBezierPath(roundedRect: CGRect(x: rect.minX - 4, y: rect.minY + 1, width: rect.width + 8, height: height - 2), cornerRadius: 5).fill()
         }
     }
 }

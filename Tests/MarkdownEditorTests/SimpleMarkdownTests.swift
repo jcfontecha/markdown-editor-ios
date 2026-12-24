@@ -12,7 +12,7 @@ import LexicalMarkdown
 class SimpleMarkdownTests: XCTestCase {
     
     var markdownEditor: MarkdownEditorView!
-    var lexicalView: LexicalView { markdownEditor.textView.superview as! LexicalView }
+    var lexicalView: LexicalView { markdownEditor.textView.lexicalView }
     var editor: Editor { lexicalView.editor }
     
     override func setUp() {

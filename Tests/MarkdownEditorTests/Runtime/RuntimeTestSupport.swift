@@ -401,7 +401,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         XCTAssertNotEqual(visibleRange.location, NSNotFound, "Missing visible text \(text)")
         let clampedOffset = min(max(offset, 0), visibleRange.length)
         markdownEditor.textView.selectedRange = NSRange(location: visibleRange.location + clampedOffset, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         syncNativeSelectionFromLexical()
         markdownEditor.textView.layoutIfNeeded()
@@ -462,7 +462,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         case .nativeRangeOnly:
             break
         case .delegateSelectionChange:
-            markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+            markdownEditor.textView.tellSelectionChanged()
         case .directLexicalSelection:
             try editor.update {
                 guard let selection = try? getSelection() as? RangeSelection else {
@@ -485,7 +485,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let anchorRange = (markdownEditor.textView.text as NSString).range(of: "\u{200B}")
         XCTAssertNotEqual(anchorRange.location, NSNotFound, "Missing invisible text anchor")
         markdownEditor.textView.selectedRange = NSRange(location: anchorRange.location, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         syncNativeSelectionFromLexical()
         markdownEditor.textView.layoutIfNeeded()
@@ -771,10 +771,10 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
             typingFirstLineHeadIndent: rounded(typingParagraphStyle?.firstLineHeadIndent ?? 0),
             typingHeadIndent: rounded(typingParagraphStyle?.headIndent ?? 0),
             typingHasListItemAttribute: typingAttributes[.listItem] != nil,
-            textViewPointSize: rounded(markdownEditor.textView.font?.pointSize ?? 0),
+            textViewPointSize: rounded(markdownEditor.textView.typingFont?.pointSize ?? 0),
             extraLineFragment: extraLineFragmentAttributes.map(attributeSignature),
             placeholderVisible: placeholderLabel()?.isHidden == false,
-            placeholderPointSize: rounded(placeholderLabel()?.font.pointSize ?? 0)
+            placeholderPointSize: rounded(placeholderLabel()?.font?.pointSize ?? 0)
         )
     }
 
@@ -1352,6 +1352,10 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> CGRect? {
+        #if !canImport(UIKit)
+        // AppKit doesn't say where it would put the caret.
+        return nil
+        #else
         let textView = markdownEditor.textView
         guard let attributedText = textView.attributedText else {
             XCTFail("Missing attributed text", file: file, line: line)
@@ -1360,8 +1364,8 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
 
         let oracle = UITextView(frame: textView.frame)
         oracle.isScrollEnabled = textView.isScrollEnabled
-        oracle.textContainerInset = textView.textContainerInset
-        oracle.textContainer.lineFragmentPadding = textView.textContainer.lineFragmentPadding
+        oracle.room = textView.room
+        oracle.container.lineFragmentPadding = textView.container.lineFragmentPadding
         oracle.attributedText = attributedText
         oracle.selectedRange = textView.selectedRange
         oracle.layoutIfNeeded()
@@ -1373,12 +1377,13 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
 
         let caret = oracle.caretRect(for: selectedTextRange.start)
         guard caret.height > 4,
-              caret.midY >= textView.textContainerInset.top - 1,
+              caret.midY >= textView.room.top - 1,
               caret.maxY <= textView.bounds.height
         else {
             return nil
         }
         return caret
+        #endif
     }
 
     func renderedLineMidYAtCaret(file: StaticString = #filePath, line: UInt = #line) -> CGFloat {
@@ -1403,16 +1408,16 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
             characterLocation = text.length - 1
         }
 
-        textView.layoutManager.ensureLayout(for: textView.textContainer)
-        let glyphIndex = textView.layoutManager.glyphIndexForCharacter(at: characterLocation)
-        guard glyphIndex < textView.layoutManager.numberOfGlyphs else {
+        textView.layouter.ensureLayout(for: textView.container)
+        let glyphIndex = textView.layouter.glyphIndexForCharacter(at: characterLocation)
+        guard glyphIndex < textView.layouter.numberOfGlyphs else {
             XCTFail("Missing glyph at caret", file: file, line: line)
             return 0
         }
 
         var lineGlyphRange = NSRange(location: 0, length: 0)
-        _ = textView.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphRange)
-        let usedRect = textView.layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        _ = textView.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphRange)
+        let usedRect = textView.layouter.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
         if !usedRect.isEmpty {
             // Centre on the visual glyph line (top of used rect + half the
             // font's lineHeight). TextKit extends the used rect downward by
@@ -1428,10 +1433,10 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
                 let firstStyle = attributedText.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
                 glyphRunTop += firstStyle?.paragraphSpacingBefore ?? 0
             }
-            return textView.textContainerInset.top + glyphRunTop + lineHeight / 2
+            return textView.room.top + glyphRunTop + lineHeight / 2
         }
 
-        return textView.textContainerInset.top + logicalLineMidY(
+        return textView.room.top + logicalLineMidY(
             at: textView.selectedRange.location,
             characterLocation: characterLocation,
             attributedText: attributedText
@@ -1500,7 +1505,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
 
     func renderedVisualLineCountForSelectedParagraph() -> Int {
         let textView = markdownEditor.textView
-        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        textView.layouter.ensureLayout(for: textView.container)
 
         guard let attributedText = textView.attributedText,
               attributedText.length > 0 else { return 0 }
@@ -1508,7 +1513,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let text = attributedText.string as NSString
         let location = min(max(textView.selectedRange.location, 0), max(text.length - 1, 0))
         let paragraphRange = text.paragraphRange(for: NSRange(location: location, length: 0))
-        let glyphRange = textView.layoutManager.glyphRange(
+        let glyphRange = textView.layouter.glyphRange(
             forCharacterRange: paragraphRange,
             actualCharacterRange: nil
         )
@@ -1519,7 +1524,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let maxGlyph = glyphRange.upperBound
         while glyphIndex < maxGlyph {
             var effectiveRange = NSRange(location: 0, length: 0)
-            _ = textView.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
+            _ = textView.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
             guard effectiveRange.length > 0 else { break }
             lineCount += 1
             glyphIndex = effectiveRange.upperBound
@@ -1530,7 +1535,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
 
     func renderedVisualLineCount(forText targetText: String) -> Int {
         let textView = markdownEditor.textView
-        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        textView.layouter.ensureLayout(for: textView.container)
 
         guard let attributedText = textView.attributedText,
               attributedText.length > 0 else { return 0 }
@@ -1539,7 +1544,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let targetRange = text.range(of: targetText)
         guard targetRange.location != NSNotFound else { return 0 }
 
-        let glyphRange = textView.layoutManager.glyphRange(
+        let glyphRange = textView.layouter.glyphRange(
             forCharacterRange: targetRange,
             actualCharacterRange: nil
         )
@@ -1550,7 +1555,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let maxGlyph = glyphRange.upperBound
         while glyphIndex < maxGlyph {
             var effectiveRange = NSRange(location: 0, length: 0)
-            _ = textView.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
+            _ = textView.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
             guard effectiveRange.length > 0 else { break }
             lineCount += 1
             glyphIndex = min(effectiveRange.upperBound, maxGlyph)
@@ -1561,7 +1566,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
 
     func visualLineBoundaryOffsets(forText targetText: String) -> [Int] {
         let textView = markdownEditor.textView
-        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        textView.layouter.ensureLayout(for: textView.container)
 
         guard let attributedText = textView.attributedText,
               attributedText.length > 0 else {
@@ -1577,7 +1582,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         }
 
         let paragraphRange = text.paragraphRange(for: NSRange(location: targetRange.location, length: 0))
-        let glyphRange = textView.layoutManager.glyphRange(
+        let glyphRange = textView.layouter.glyphRange(
             forCharacterRange: paragraphRange,
             actualCharacterRange: nil
         )
@@ -1588,10 +1593,10 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let maxGlyph = glyphRange.upperBound
         while glyphIndex < maxGlyph {
             var effectiveRange = NSRange(location: 0, length: 0)
-            _ = textView.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
+            _ = textView.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &effectiveRange)
             guard effectiveRange.length > 0 else { break }
 
-            let characterRange = textView.layoutManager.characterRange(
+            let characterRange = textView.layouter.characterRange(
                 forGlyphRange: effectiveRange,
                 actualGlyphRange: nil
             )
@@ -1637,7 +1642,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let label = placeholderLabel()
         XCTAssertEqual(label?.text, "Write something", context, file: file, line: line)
         XCTAssertEqual(label?.isHidden, false, context, file: file, line: line)
-        XCTAssertEqual(label?.font.pointSize ?? 0, font.pointSize, accuracy: 0.5, context, file: file, line: line)
+        XCTAssertEqual(label?.font?.pointSize ?? 0, font.pointSize, accuracy: 0.5, context, file: file, line: line)
     }
 
     func caretListItemAttribute() -> Any? {
@@ -1859,7 +1864,7 @@ final class TextStorageCaretSampler: NSObject, NSTextStorageDelegate {
 
     func textStorage(
         _ textStorage: NSTextStorage,
-        didProcessEditing editedMask: NSTextStorage.EditActions,
+        didProcessEditing editedMask: TextStorageEditActions,
         range editedRange: NSRange,
         changeInLength delta: Int
     ) {

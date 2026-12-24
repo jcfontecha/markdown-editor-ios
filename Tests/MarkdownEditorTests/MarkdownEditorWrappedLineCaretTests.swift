@@ -128,11 +128,11 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         flushLayout()
 
         let tv = markdownEditor.textView
-        tv.layoutManager.ensureLayout(for: tv.textContainer)
-        let glyphIndex = tv.layoutManager.glyphIndexForCharacter(at: target.location)
-        let glyphLocation = tv.layoutManager.location(forGlyphAt: glyphIndex)
-        let lineFragment = tv.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-        let expectedX = tv.textContainerInset.left + lineFragment.origin.x + glyphLocation.x
+        tv.layouter.ensureLayout(for: tv.container)
+        let glyphIndex = tv.layouter.glyphIndexForCharacter(at: target.location)
+        let glyphLocation = tv.layouter.location(forGlyphAt: glyphIndex)
+        let lineFragment = tv.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        let expectedX = tv.room.left + lineFragment.origin.x + glyphLocation.x
 
         let caret = rawCaretRect()
         XCTAssertEqual(
@@ -188,13 +188,13 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
 
         let caret = rawCaretRect()
         let tv = markdownEditor.textView
-        tv.layoutManager.ensureLayout(for: tv.textContainer)
+        tv.layouter.ensureLayout(for: tv.container)
         guard let selectedRange = tv.selectedTextRange else { return XCTFail("no selection") }
         let caretLocation = tv.offset(from: tv.beginningOfDocument, to: selectedRange.start)
         let characterLocation = max(0, min(caretLocation, (tv.attributedText?.length ?? 1) - 1))
-        let glyphIndex = tv.layoutManager.glyphIndexForCharacter(at: characterLocation)
-        let lineFragment = tv.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-        let expectedMidY = tv.textContainerInset.top + lineFragment.midY
+        let glyphIndex = tv.layouter.glyphIndexForCharacter(at: characterLocation)
+        let lineFragment = tv.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        let expectedMidY = tv.room.top + lineFragment.midY
 
         let drift = caret.midY - expectedMidY
         XCTAssertLessThanOrEqual(drift, 0.5, "Caret on new empty paragraph should not sit below the line fragment centre. Drift: \(drift)pt.")
@@ -211,9 +211,9 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         let caret = rawCaretRect()
         let tv = markdownEditor.textView
         let secondText = (tv.text as NSString).range(of: "Second")
-        let glyphIndex = tv.layoutManager.glyphIndexForCharacter(at: secondText.location)
-        let used = tv.layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-        let expectedMidY = tv.textContainerInset.top + used.midY
+        let glyphIndex = tv.layouter.glyphIndexForCharacter(at: secondText.location)
+        let used = tv.layouter.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        let expectedMidY = tv.room.top + used.midY
 
         let drift = caret.midY - expectedMidY
         XCTAssertLessThanOrEqual(drift, 0.5, "Caret on second paragraph should not sit below glyph centre. Drift: \(drift)pt.")
@@ -241,7 +241,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         flushLayout()
         let clamped = max(0, min(location, (markdownEditor.textView.text as NSString).length))
         markdownEditor.textView.selectedRange = NSRange(location: clamped, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         flushLayout()
     }
@@ -258,30 +258,30 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
     /// gold-standard caret position oracle.
     private func glyphOriginX(forCharacterAt location: Int) -> CGFloat {
         let tv = markdownEditor.textView
-        tv.layoutManager.ensureLayout(for: tv.textContainer)
-        let glyphIndex = tv.layoutManager.glyphIndexForCharacter(at: location)
-        let glyphLocation = tv.layoutManager.location(forGlyphAt: glyphIndex)
-        let lineFragment = tv.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-        return tv.textContainerInset.left + lineFragment.origin.x + glyphLocation.x
+        tv.layouter.ensureLayout(for: tv.container)
+        let glyphIndex = tv.layouter.glyphIndexForCharacter(at: location)
+        let glyphLocation = tv.layouter.location(forGlyphAt: glyphIndex)
+        let lineFragment = tv.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        return tv.room.left + lineFragment.origin.x + glyphLocation.x
     }
 
     private func characterIndexOfSecondVisualLineStart() throws -> Int {
         let tv = markdownEditor.textView
-        tv.layoutManager.ensureLayout(for: tv.textContainer)
+        tv.layouter.ensureLayout(for: tv.container)
         var glyphIndex = 0
-        let totalGlyphs = tv.layoutManager.numberOfGlyphs
+        let totalGlyphs = tv.layouter.numberOfGlyphs
         var firstLineRange = NSRange(location: 0, length: 0)
         guard totalGlyphs > 0 else {
             XCTFail("Fixture rendered no glyphs — the wrapped-line fixture is broken, not skippable")
             throw LexicalError.invariantViolation("no glyphs")
         }
-        _ = tv.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &firstLineRange)
+        _ = tv.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &firstLineRange)
         let secondLineGlyphStart = firstLineRange.upperBound
         guard secondLineGlyphStart < totalGlyphs else {
             XCTFail("Fixture did not wrap into a second visual line — lengthen the fixture, do not skip")
             throw LexicalError.invariantViolation("fixture did not wrap")
         }
-        let charRange = tv.layoutManager.characterRange(
+        let charRange = tv.layouter.characterRange(
             forGlyphRange: NSRange(location: secondLineGlyphStart, length: 1),
             actualGlyphRange: nil
         )
@@ -292,11 +292,11 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         let tv = markdownEditor.textView
         guard let attributedText = tv.attributedText, attributedText.length > 0 else { return 0 }
         let clamped = min(max(0, characterLocation), attributedText.length - 1)
-        tv.layoutManager.ensureLayout(for: tv.textContainer)
-        let glyphIndex = tv.layoutManager.glyphIndexForCharacter(at: clamped)
+        tv.layouter.ensureLayout(for: tv.container)
+        let glyphIndex = tv.layouter.glyphIndexForCharacter(at: clamped)
         var lineGlyphRange = NSRange(location: 0, length: 0)
-        _ = tv.layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphRange)
-        let used = tv.layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        _ = tv.layouter.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineGlyphRange)
+        let used = tv.layouter.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
         // The document's first line carries its paragraph's spacing-before at
         // the top of its used rect, above the glyphs.
         var glyphRunTop = used.minY
@@ -304,6 +304,6 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
             let style = try XCTUnwrap(attributedText.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
             glyphRunTop += style.paragraphSpacingBefore
         }
-        return tv.textContainerInset.top + (glyphRunTop + used.maxY) / 2
+        return tv.room.top + (glyphRunTop + used.maxY) / 2
     }
 }

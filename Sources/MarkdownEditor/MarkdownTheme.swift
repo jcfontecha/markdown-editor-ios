@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import Lexical
 
 // MARK: - Theme System
@@ -100,13 +104,13 @@ public struct MarkdownTheme {
 }
 
 public struct TypographyTheme {
-    public let body: UIFont
-    public let h1: UIFont
-    public let h2: UIFont
-    public let h3: UIFont
-    public let h4: UIFont
-    public let h5: UIFont
-    public let code: UIFont
+    public let body: PlatformFont
+    public let h1: PlatformFont
+    public let h2: PlatformFont
+    public let h3: PlatformFont
+    public let h4: PlatformFont
+    public let h5: PlatformFont
+    public let code: PlatformFont
     /// How high every line of a paragraph or a list is, with its letters in the middle. Nil for the font's own height.
     public let bodyLineHeight: CGFloat?
     /// The same for the headings, from the first level on.
@@ -115,13 +119,13 @@ public struct TypographyTheme {
     public let tracking: CGFloat
     
     public init(
-        body: UIFont,
-        h1: UIFont,
-        h2: UIFont,
-        h3: UIFont,
-        h4: UIFont,
-        h5: UIFont,
-        code: UIFont,
+        body: PlatformFont,
+        h1: PlatformFont,
+        h2: PlatformFont,
+        h3: PlatformFont,
+        h4: PlatformFont,
+        h5: PlatformFont,
+        code: PlatformFont,
         bodyLineHeight: CGFloat? = nil,
         headingLineHeights: [CGFloat] = [],
         tracking: CGFloat = 0
@@ -150,22 +154,22 @@ public struct TypographyTheme {
 }
 
 public struct ColorTheme {
-    public let text: UIColor
-    public let accent: UIColor
-    public let code: UIColor
-    public let codeBackground: UIColor
-    public let codeBorder: UIColor
-    public let quote: UIColor
-    public let backgroundColor: UIColor
+    public let text: PlatformColor
+    public let accent: PlatformColor
+    public let code: PlatformColor
+    public let codeBackground: PlatformColor
+    public let codeBorder: PlatformColor
+    public let quote: PlatformColor
+    public let backgroundColor: PlatformColor
 
     public init(
-        text: UIColor,
-        accent: UIColor,
-        code: UIColor,
-        codeBackground: UIColor,
-        codeBorder: UIColor,
-        quote: UIColor,
-        backgroundColor: UIColor
+        text: PlatformColor,
+        accent: PlatformColor,
+        code: PlatformColor,
+        codeBackground: PlatformColor,
+        codeBorder: PlatformColor,
+        quote: PlatformColor,
+        backgroundColor: PlatformColor
     ) {
         self.text = text
         self.accent = accent
@@ -177,18 +181,28 @@ public struct ColorTheme {
     }
 
     public static let `default` = ColorTheme(
-        text: .label,
+        text: .platformLabel,
         accent: .systemBlue,
-        code: .label,
-        codeBackground: UIColor { traits in
-            traits.userInterfaceStyle == .dark
-                ? UIColor(white: 1.0, alpha: 0.08)
-                : UIColor(white: 0.0, alpha: 0.05)
-        },
+        code: .platformLabel,
+        codeBackground: codeBackground,
         codeBorder: .clear,
-        quote: .systemGray2,
-        backgroundColor: .systemBackground
+        quote: quote,
+        backgroundColor: background
     )
+
+    #if canImport(UIKit)
+    private static let codeBackground = UIColor { traits in codeBackground(isDark: traits.userInterfaceStyle == .dark) }
+    private static let quote = UIColor.systemGray2
+    private static let background = UIColor.systemBackground
+    #else
+    private static let codeBackground = NSColor(name: nil) { look in codeBackground(isDark: look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+    private static let quote = NSColor.systemGray
+    private static let background = NSColor.textBackgroundColor
+    #endif
+
+    private static func codeBackground(isDark: Bool) -> PlatformColor {
+        isDark ? PlatformColor(white: 1.0, alpha: 0.08) : PlatformColor(white: 0.0, alpha: 0.05)
+    }
 }
 
 public struct SpacingTheme {
@@ -211,7 +225,7 @@ public struct SpacingTheme {
     
     // Bullet styling
     public let bulletSizeIncrease: CGFloat  // Points to add to bullet font size
-    public let bulletWeight: UIFont.Weight  // Font weight for bullets
+    public let bulletWeight: PlatformFont.Weight  // Font weight for bullets
     public let bulletVerticalOffset: CGFloat  // Vertical offset to compensate for larger bullets (negative = up)
     public let bulletDiameter: CGFloat?  // Draws bullets as dots of this size in the middle of the line, instead of as characters
     
@@ -234,7 +248,7 @@ public struct SpacingTheme {
         listBulletTextSpacing: CGFloat,
         indentSize: CGFloat,
         bulletSizeIncrease: CGFloat,
-        bulletWeight: UIFont.Weight,
+        bulletWeight: PlatformFont.Weight,
         bulletVerticalOffset: CGFloat,
         cursorHeightMultiplier: CGFloat,
         cursorVerticalOffset: CGFloat,

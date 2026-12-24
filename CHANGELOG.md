@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- macOS 14 and later: the same editor around an AppKit text view, with the same API. Nothing changes on iOS.
 - `EditorBehavior.sourceFormatting: .preserved`: every block is written back as it was read until it is edited. The default stays `.canonical`.
 - `MarkdownFeatureSet.writing`, `.bulletLists` and `.emphasis`, and `MarkdownDocument.plainText(features:)`.
 - `updateMarkdown(_:isUndoable:)`: a change from outside can be one step of the undo history.

@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 import Lexical
 import LexicalListPlugin
@@ -97,3 +98,4 @@ final class MarkdownCursorDelegate: NSObject, TextViewCursorDelegate {
         return result
     }
 }
+#endif
