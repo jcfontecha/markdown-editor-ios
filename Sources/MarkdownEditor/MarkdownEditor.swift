@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 import Lexical
 import LexicalMarkdown
@@ -2672,3 +2673,4 @@ private struct PendingKeystrokeLog {
     let action: String
     let beforeSnapshot: MarkdownStateSnapshot
 }
+#endif

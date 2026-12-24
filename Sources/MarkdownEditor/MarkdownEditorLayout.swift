@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import Combine
 import Foundation
 import Lexical
@@ -223,3 +224,4 @@ public final class MarkdownEditorLayout: ObservableObject {
         }
     }
 }
+#endif

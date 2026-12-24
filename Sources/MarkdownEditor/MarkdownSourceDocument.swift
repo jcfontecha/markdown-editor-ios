@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 /*
  * MarkdownSourceDocument
  *
@@ -529,3 +530,4 @@ final class MarkdownSourceDocument {
         return pairs
     }
 }
+#endif

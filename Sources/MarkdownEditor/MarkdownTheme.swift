@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 import Lexical
 
@@ -282,3 +283,4 @@ public struct SpacingTheme {
         cursorVerticalOffset: 0.0  // Top-aligned cursor
     )
 }
+#endif

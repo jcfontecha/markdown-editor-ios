@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import SwiftUI
 import UIKit
 
@@ -306,3 +307,4 @@ public struct ConfigurationBuilder {
  }
  ```
  */
+#endif

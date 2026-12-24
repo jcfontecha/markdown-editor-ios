@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 import Lexical
 
@@ -89,6 +90,8 @@ public extension MarkdownEditorConfiguration {
     }
 }
 
+#endif
+
 public struct MarkdownFeatureSet: OptionSet {
     public let rawValue: Int
     
@@ -116,6 +119,7 @@ public struct MarkdownFeatureSet: OptionSet {
     }
 }
 
+#if canImport(UIKit)
 // MARK: - Result Types
 
 public enum MarkdownEditorResult<T> {
@@ -232,6 +236,8 @@ public struct EditorBehavior {
     )
 }
 
+#endif
+
 // MARK: - Formatting Types
 
 public enum MarkdownBlockType: Equatable, Hashable, Sendable {
@@ -245,6 +251,7 @@ public enum MarkdownBlockType: Equatable, Hashable, Sendable {
     public enum HeadingLevel: Int, CaseIterable, Sendable {
         case h1 = 1, h2, h3, h4, h5, h6
         
+#if canImport(UIKit)
         var lexicalType: HeadingTagType {
             switch self {
             case .h1: return .h1
@@ -255,6 +262,7 @@ public enum MarkdownBlockType: Equatable, Hashable, Sendable {
             case .h6: return .h5  // Map h6 to h5 since HeadingTagType only goes to h5
             }
         }
+#endif
 
         public var displayTitle: String {
             switch self {
@@ -377,6 +385,7 @@ extension InlineFormatting {
     }
 }
 
+#if canImport(UIKit)
 // MARK: - Logging Configuration
 
 public struct LoggingConfiguration {
@@ -433,3 +442,4 @@ public struct LoggingConfiguration {
         includeDetailedState: false
     )
 }
+#endif

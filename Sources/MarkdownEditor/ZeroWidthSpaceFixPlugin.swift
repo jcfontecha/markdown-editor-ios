@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import Foundation
 import Lexical
 import LexicalListPlugin
@@ -262,3 +263,4 @@ public class ZeroWidthSpaceFixPlugin: Plugin {
         return nil
     }
 }
+#endif

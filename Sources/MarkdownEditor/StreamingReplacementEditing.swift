@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import Foundation
 import Lexical
 import LexicalListPlugin
@@ -482,3 +483,4 @@ internal enum StreamingReplacementMatching {
         return length
     }
 }
+#endif

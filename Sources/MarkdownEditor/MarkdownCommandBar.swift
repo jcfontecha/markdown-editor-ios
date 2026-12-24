@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 import SwiftUI
 
@@ -585,3 +586,4 @@ final class MarkdownCommandBarInputView: UIInputView {
         addInteraction(interaction)
     }
 }
+#endif

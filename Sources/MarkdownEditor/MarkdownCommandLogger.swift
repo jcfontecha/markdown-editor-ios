@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 /*
  * MarkdownCommandLogger
  * 
@@ -304,4 +305,4 @@ public struct MarkdownStateSnapshot: CustomStringConvertible {
         return desc
     }
 }
-
+#endif

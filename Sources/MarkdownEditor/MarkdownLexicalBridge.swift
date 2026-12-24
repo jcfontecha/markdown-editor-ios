@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 /*
  * MarkdownLexicalBridge
  *
@@ -452,3 +453,4 @@ final class MarkdownLexicalBridge {
         return nil
     }
 }
+#endif

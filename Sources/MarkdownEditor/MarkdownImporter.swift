@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import Foundation
 import Lexical
 import LexicalListPlugin
@@ -495,3 +496,4 @@ struct MarkdownImporter {
         return nodes
     }
 }
+#endif

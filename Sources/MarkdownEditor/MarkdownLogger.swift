@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import Foundation
 import os
 
@@ -72,4 +73,4 @@ internal enum MarkdownLogger {
         log(message, level: level, config: nil, to: MarkdownLogger.plugin)
     }
 }
-
+#endif

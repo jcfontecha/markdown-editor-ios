@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 /*
  * MarkdownSourceEditing
  *
@@ -340,3 +341,4 @@ extension LexicalView {
         }
     }
 }
+#endif

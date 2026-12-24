@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import Foundation
 import Lexical
 import LexicalListPlugin
@@ -302,3 +303,4 @@ final class MarkdownBlockIdentityCoordinator {
         return result
     }
 }
+#endif

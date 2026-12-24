@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 /*
  * MarkdownEditorEvents
  *
@@ -70,3 +71,4 @@ extension MarkdownEditorContentView {
         lexicalView.showPlaceholderText()
     }
 }
+#endif
