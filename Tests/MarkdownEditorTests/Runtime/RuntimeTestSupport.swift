@@ -401,7 +401,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         XCTAssertNotEqual(visibleRange.location, NSNotFound, "Missing visible text \(text)")
         let clampedOffset = min(max(offset, 0), visibleRange.length)
         markdownEditor.textView.selectedRange = NSRange(location: visibleRange.location + clampedOffset, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         syncNativeSelectionFromLexical()
         markdownEditor.textView.layoutIfNeeded()
@@ -462,7 +462,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         case .nativeRangeOnly:
             break
         case .delegateSelectionChange:
-            markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+            markdownEditor.textView.tellSelectionChanged()
         case .directLexicalSelection:
             try editor.update {
                 guard let selection = try? getSelection() as? RangeSelection else {
@@ -485,7 +485,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let anchorRange = (markdownEditor.textView.text as NSString).range(of: "\u{200B}")
         XCTAssertNotEqual(anchorRange.location, NSNotFound, "Missing invisible text anchor")
         markdownEditor.textView.selectedRange = NSRange(location: anchorRange.location, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         syncNativeSelectionFromLexical()
         markdownEditor.textView.layoutIfNeeded()
@@ -771,10 +771,10 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
             typingFirstLineHeadIndent: rounded(typingParagraphStyle?.firstLineHeadIndent ?? 0),
             typingHeadIndent: rounded(typingParagraphStyle?.headIndent ?? 0),
             typingHasListItemAttribute: typingAttributes[.listItem] != nil,
-            textViewPointSize: rounded(markdownEditor.textView.font?.pointSize ?? 0),
+            textViewPointSize: rounded(markdownEditor.textView.typingFont?.pointSize ?? 0),
             extraLineFragment: extraLineFragmentAttributes.map(attributeSignature),
             placeholderVisible: placeholderLabel()?.isHidden == false,
-            placeholderPointSize: rounded(placeholderLabel()?.font.pointSize ?? 0)
+            placeholderPointSize: rounded(placeholderLabel()?.font?.pointSize ?? 0)
         )
     }
 
@@ -1352,6 +1352,10 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> CGRect? {
+        #if !canImport(UIKit)
+        // AppKit doesn't say where it would put the caret.
+        return nil
+        #else
         let textView = markdownEditor.textView
         guard let attributedText = textView.attributedText else {
             XCTFail("Missing attributed text", file: file, line: line)
@@ -1379,6 +1383,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
             return nil
         }
         return caret
+        #endif
     }
 
     func renderedLineMidYAtCaret(file: StaticString = #filePath, line: UInt = #line) -> CGFloat {
@@ -1637,7 +1642,7 @@ class MarkdownRuntimeTestCase: MarkdownTestCase {
         let label = placeholderLabel()
         XCTAssertEqual(label?.text, "Write something", context, file: file, line: line)
         XCTAssertEqual(label?.isHidden, false, context, file: file, line: line)
-        XCTAssertEqual(label?.font.pointSize ?? 0, font.pointSize, accuracy: 0.5, context, file: file, line: line)
+        XCTAssertEqual(label?.font?.pointSize ?? 0, font.pointSize, accuracy: 0.5, context, file: file, line: line)
     }
 
     func caretListItemAttribute() -> Any? {
@@ -1859,7 +1864,7 @@ final class TextStorageCaretSampler: NSObject, NSTextStorageDelegate {
 
     func textStorage(
         _ textStorage: NSTextStorage,
-        didProcessEditing editedMask: NSTextStorage.EditActions,
+        didProcessEditing editedMask: TextStorageEditActions,
         range editedRange: NSRange,
         changeInLength delta: Int
     ) {

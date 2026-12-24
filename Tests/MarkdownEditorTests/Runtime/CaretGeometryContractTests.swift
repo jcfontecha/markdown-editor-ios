@@ -1252,6 +1252,8 @@ final class CaretGeometryContractTests: MarkdownRuntimeTestCase {
         }
     }
 
+    #if canImport(UIKit)
+    // UITextView asks about the position it had before.
     func testEnterCaretRectIgnoresStaleCurrentLineStartPositionsAcrossBlockTypes() throws {
         let cases: [(name: String, markdown: String, search: String)] = [
             ("paragraph", "Body", "Body"),
@@ -1289,4 +1291,5 @@ final class CaretGeometryContractTests: MarkdownRuntimeTestCase {
             assertSelectionAndCaretAreHealthy("\(testCase.name) stale line-start caret rect")
         }
     }
+    #endif
 }

@@ -378,7 +378,7 @@ final class MarkdownEditorEnterPolishRegressionTests: MarkdownTestCase {
         XCTAssertNotEqual(visibleRange.location, NSNotFound, "Missing visible text \(text)")
         let clampedOffset = min(max(offset, 0), visibleRange.length)
         markdownEditor.textView.selectedRange = NSRange(location: visibleRange.location + clampedOffset, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         syncNativeSelectionFromLexicalForTests()
         flushLayout()

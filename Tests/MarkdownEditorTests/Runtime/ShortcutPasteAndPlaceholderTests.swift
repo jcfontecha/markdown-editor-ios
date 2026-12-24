@@ -29,7 +29,7 @@ final class ShortcutPasteAndPlaceholderTests: MarkdownRuntimeTestCase {
             markdownEditor.setBlockType(testCase.block)
             XCTAssertEqual(firstHeadingTag(), testCase.tag, testCase.name)
             XCTAssertEqual(try XCTUnwrap(markdownEditor.textView.font?.pointSize), testCase.font.pointSize, accuracy: 0.5, testCase.name)
-            XCTAssertEqual(try XCTUnwrap(placeholderLabel()?.font.pointSize), testCase.font.pointSize, accuracy: 0.5, "\(testCase.name) placeholder label")
+            XCTAssertEqual(try XCTUnwrap(placeholderLabel()?.font?.pointSize), testCase.font.pointSize, accuracy: 0.5, "\(testCase.name) placeholder label")
             assertSelectionAndCaretAreHealthy(testCase.name)
 
             markdownEditor.setBlockType(testCase.block)
@@ -41,7 +41,7 @@ final class ShortcutPasteAndPlaceholderTests: MarkdownRuntimeTestCase {
                 "placeholder font should reset after toggling \(testCase.name) off"
             )
             XCTAssertEqual(
-                try XCTUnwrap(placeholderLabel()?.font.pointSize),
+                try XCTUnwrap(placeholderLabel()?.font?.pointSize),
                 MarkdownEditorConfiguration.default.theme.typography.body.pointSize,
                 accuracy: 0.5,
                 "placeholder label font should reset after toggling \(testCase.name) off"
@@ -63,7 +63,7 @@ final class ShortcutPasteAndPlaceholderTests: MarkdownRuntimeTestCase {
                 XCTAssertEqual(label.text, "Write something", "\(history) / \(testCase.name)")
                 if visibleDocumentText().isEmpty {
                     XCTAssertFalse(label.isHidden, "\(history) / \(testCase.name)")
-                    XCTAssertEqual(label.font.pointSize, testCase.expected.font.pointSize, accuracy: 0.5, "\(history) / \(testCase.name)")
+                    XCTAssertEqual(try XCTUnwrap(label.font?.pointSize), testCase.expected.font.pointSize, accuracy: 0.5, "\(history) / \(testCase.name)")
                 } else {
                     XCTAssertTrue(label.isHidden, "\(history) / \(testCase.name)")
                 }

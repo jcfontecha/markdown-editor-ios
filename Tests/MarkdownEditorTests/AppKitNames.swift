@@ -35,6 +35,7 @@ final class UIWindow: NSView {
 }
 
 extension NSView {
+    func focus() { window?.makeFirstResponder(self) }
     func setNeedsLayout() { needsLayout = true }
     func layoutIfNeeded() { layoutSubtreeIfNeeded() }
 }
@@ -45,16 +46,31 @@ struct TestTextRange: Equatable { let start: TestTextPosition, end: TestTextPosi
 struct TestSelectionRect { var rect: CGRect, containsStart = false, containsEnd = false }
 
 extension TextView {
-    /// The ends are the ones of the highlight, which has no handles on the Mac.
+    /// The Mac has no handles. The ends are where the carets are.
     func selectionRects(for range: TestTextRange) -> [TestSelectionRect] {
         let rects = highlight(of: NSRange(location: range.start.offset, length: range.end.offset - range.start.offset))
-        guard var start = rects.first, var end = rects.last else { return [] }
-        let last = end.maxX
-        (start.size.width, end.size.width, end.origin.x) = (0, 0, last)
-        return [TestSelectionRect(rect: start, containsStart: true)] + rects.map { TestSelectionRect(rect: $0) } + [TestSelectionRect(rect: end, containsEnd: true)]
+        func end(_ caret: CGRect) -> CGRect { CGRect(x: caret.minX, y: caret.minY, width: 0, height: caret.height) }
+        return [TestSelectionRect(rect: end(caretRect(at: range.start.offset)), containsStart: true)] + rects.map { TestSelectionRect(rect: $0) }
+            + [TestSelectionRect(rect: end(caretRect(at: range.end.offset, affinity: .upstream)), containsEnd: true)]
     }
 
+    /// AppKit's `font` is the first letter's.
+    var typingFont: NSFont? { typingAttributes[.font] as? NSFont }
+
     var beginningOfDocument: TestTextPosition { .init(offset: 0) }
+
+    /// The text view is as high as what it scrolls.
+    var contentSize: CGSize { frame.size }
+
+    var endOfDocument: TestTextPosition { .init(offset: storage.length) }
+
+    /// The menu is over what is selected.
+    func editMenu(for range: TestTextRange, suggestedActions: [NSMenuItem]) -> NSMenu? {
+        selectedRange = NSRange(location: range.start.offset, length: range.end.offset - range.start.offset)
+        let menu = NSMenu()
+        menu.items = suggestedActions
+        return editMenu(suggesting: menu)
+    }
 
     func position(from start: TestTextPosition, offset: Int) -> TestTextPosition? {
         (0...storage.length).contains(start.offset + offset) ? .init(offset: start.offset + offset) : nil
@@ -66,6 +82,13 @@ extension TextView {
 
     var selectedTextRange: TestTextRange? {
         .init(start: .init(offset: selectedRange.location), end: .init(offset: selectedRange.upperBound))
+    }
+
+    /// As the spell checker changes a word: it asks first.
+    func replace(_ range: TestTextRange, withText text: String) {
+        if shouldChangeText(in: NSRange(location: range.start.offset, length: range.end.offset - range.start.offset), replacementString: text) {
+            fatalError("Lexical makes the change itself")
+        }
     }
 
     func caretRect(for position: TestTextPosition) -> CGRect { caretRect(at: position.offset) }
@@ -91,4 +114,24 @@ extension NSTextField {
     var text: String? { stringValue }
 }
 
+#else
+import Lexical
+import UIKit
+
+extension UIView {
+    func focus() { becomeFirstResponder() }
+}
+
+extension UITextView {
+    var typingFont: UIFont? { font }
+}
 #endif
+
+extension TextView {
+    /// The text view is in a scroll view on the Mac.
+    var lexicalView: LexicalView {
+        var view = superview
+        while let parent = view, !(parent is LexicalView) { view = parent.superview }
+        return view as! LexicalView
+    }
+}

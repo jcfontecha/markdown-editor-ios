@@ -241,7 +241,7 @@ final class MarkdownEditorWrappedLineCaretTests: MarkdownTestCase {
         flushLayout()
         let clamped = max(0, min(location, (markdownEditor.textView.text as NSString).length))
         markdownEditor.textView.selectedRange = NSRange(location: clamped, length: 0)
-        markdownEditor.textView.delegate?.textViewDidChangeSelection?(markdownEditor.textView)
+        markdownEditor.textView.tellSelectionChanged()
         editor.dispatchCommand(type: .selectionChange)
         flushLayout()
     }

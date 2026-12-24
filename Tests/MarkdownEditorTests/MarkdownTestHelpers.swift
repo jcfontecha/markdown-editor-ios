@@ -11,7 +11,7 @@ import LexicalMarkdown
 open class MarkdownTestCase: XCTestCase {
     
     var markdownEditor: MarkdownEditorView!
-    var lexicalView: LexicalView { markdownEditor.textView.superview as! LexicalView }
+    var lexicalView: LexicalView { markdownEditor.textView.lexicalView }
     var editor: Editor { lexicalView.editor }
     
     override open func setUp() {

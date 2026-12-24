@@ -29,7 +29,7 @@ final class MarkdownSourceEditorTests: XCTestCase {
         editor.frame = window.bounds
         window.addSubview(editor)
         window.isHidden = false
-        view.becomeFirstResponder()
+        view.focus()
     }
 
     private var markdown: String { editor.exportMarkdown().value?.content ?? "nothing" }
@@ -437,13 +437,13 @@ final class MarkdownSourceEditorTests: XCTestCase {
     func testMarksAreDrawnAndNotInTheText() {
         load("one **two** three")
         func color(at place: Int) -> UIColor? { view.storage.attribute(.foregroundColor, at: place, effectiveRange: nil) as? UIColor }
-        let before = NSAttributedString(attributedString: view.textStorage)
+        let before = NSAttributedString(attributedString: view.storage)
         editor.setMarks([MarkdownMark(range: NSRange(location: 6, length: 3), textColor: .red, background: .green)])
-        XCTAssertEqual(before, view.textStorage)
+        XCTAssertEqual(before, view.storage)
         let marks = editor.renderingAttributesForTesting
         XCTAssertEqual(marks.map(\.range), [NSRange(location: 4, length: 3)])
         XCTAssertEqual(marks.first?.attributes[.foregroundColor] as? UIColor, .red)
-        XCTAssertNotNil(UIGraphicsImageRenderer(bounds: view.bounds).image { _ in view.drawHierarchy(in: view.bounds, afterScreenUpdates: true) }.cgImage)
+        XCTAssertNotNil(view.picture)
         type("x")
         XCTAssertEqual(editor.renderingAttributesForTesting.count, 0)
     }
@@ -506,7 +506,11 @@ final class MarkdownSourceEditorTests: XCTestCase {
         load(words)
         editor.isScrollEnabled = true
         editor.layoutIfNeeded()
+        #if canImport(UIKit)
         XCTAssertEqual(view.bounds.height, 800)
+        #else
+        XCTAssertEqual(view.visibleRect.height, 800)
+        #endif
         XCTAssertGreaterThan(view.contentSize.height, 1_500)
         view.scrollRangeToVisible(NSRange(location: view.text.utf16.count, length: 0))
         editor.layoutIfNeeded()

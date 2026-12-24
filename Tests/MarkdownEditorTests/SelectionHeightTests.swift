@@ -57,7 +57,7 @@ final class SelectionHeightTests: XCTestCase {
         window.isHidden = false
         view.room = UIEdgeInsets(top: 40, left: 26, bottom: 24, right: 26)
         XCTAssertNotNil(editor.loadMarkdown(MarkdownDocument(content: markdown)).value)
-        view.becomeFirstResponder()
+        view.focus()
         editor.layoutIfNeeded()
     }
 
