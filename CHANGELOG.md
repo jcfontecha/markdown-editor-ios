@@ -9,6 +9,7 @@
 - `setGaps(_:)`: room below a paragraph with a view over it, which is never part of the text.
 - Themes: fixed line heights, tracking, and bullets drawn as dots.
 - Delegate: selection, focus and edit menu, each with a default.
+- Fixed: the caret, the selection handles and the highlight are as high as the letters, whatever the line height and the space between paragraphs.
 - Fixed: a content view with no command bar recursed forever when asked for its accessory view.
 - Repository hygiene pass for public release readiness.
 - Removed debug-print artifacts from production entry points and sample/demo code.
