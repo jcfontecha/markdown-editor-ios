@@ -1,4 +1,6 @@
+#if canImport(UIKit)
 import UIKit
+#endif
 import XCTest
 @testable import Lexical
 @testable import MarkdownEditor
@@ -53,7 +55,7 @@ final class SelectionHeightTests: XCTestCase {
         editor.frame = window.bounds
         window.addSubview(editor)
         window.isHidden = false
-        view.textContainerInset = UIEdgeInsets(top: 40, left: 26, bottom: 24, right: 26)
+        view.room = UIEdgeInsets(top: 40, left: 26, bottom: 24, right: 26)
         XCTAssertNotNil(editor.loadMarkdown(MarkdownDocument(content: markdown)).value)
         view.becomeFirstResponder()
         editor.layoutIfNeeded()
@@ -74,11 +76,11 @@ final class SelectionHeightTests: XCTestCase {
 
     /// Where the letters of a character are, from the top of its line and the measures of the theme.
     private func letters(at location: Int, scale: CGFloat = 1) -> ClosedRange<CGFloat> {
-        let font = view.textStorage.attribute(.font, at: location, effectiveRange: nil) as! UIFont
-        let layout = view.layoutManager
+        let font = view.storage.attribute(.font, at: location, effectiveRange: nil) as! UIFont
+        let layout = view.layouter
         let line = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: location), effectiveRange: nil)
         let lineHeight: CGFloat = (font.pointSize == 27 * scale ? 33 : 30) * scale
-        let top = view.textContainerInset.top + line.minY + (lineHeight - (font.ascender - font.descender)) / 2
+        let top = view.room.top + line.minY + (lineHeight - (font.ascender - font.descender)) / 2
         return top...(top + font.ascender - font.descender)
     }
 
@@ -122,7 +124,7 @@ final class SelectionHeightTests: XCTestCase {
         make(Self.page)
         func lines() -> [CGRect] {
             var lines: [CGRect] = []
-            view.layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: view.layoutManager.numberOfGlyphs)) { rect, used, _, _, _ in lines += [rect, used] }
+            view.layouter.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: view.layouter.numberOfGlyphs)) { rect, used, _, _, _ in lines += [rect, used] }
             return lines
         }
         let before = lines()
@@ -202,11 +204,11 @@ final class SelectionHeightTests: XCTestCase {
     /// Lines as high as their font, with room between them, before and after paragraphs.
     func testTheDefaultThemeToo() {
         make("# Title\n\nA paragraph that goes over a few lines of the page, so that it has a middle line and `code` too.\n\n> Quote\n\n- item", theme: .default, source: .canonical)
-        let layout = view.layoutManager
+        let layout = view.layouter
         for word in ["Title", "paragraph", "middle", "code", "too.", "Quote", "item"] {
             let range = range(word), glyph = layout.glyphIndexForCharacter(at: range.location)
-            let font = view.textStorage.attribute(.font, at: range.location, effectiveRange: nil) as! UIFont
-            let baseline = view.textContainerInset.top + layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + layout.location(forGlyphAt: glyph).y
+            let font = view.storage.attribute(.font, at: range.location, effectiveRange: nil) as! UIFont
+            let baseline = view.room.top + layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + layout.location(forGlyphAt: glyph).y
             let letters = (baseline - font.ascender)...(baseline - font.descender)
             assert(caret(range.location + 1), isAt: letters, "caret in \(word)")
             let selection = selection(range)

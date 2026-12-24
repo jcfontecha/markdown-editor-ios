@@ -1,4 +1,6 @@
+#if canImport(UIKit)
 import UIKit
+#endif
 import XCTest
 @testable import Lexical
 import LexicalListPlugin
@@ -329,7 +331,7 @@ final class MarkdownSourceEditorTests: XCTestCase {
     /// How the text of a view looks: what is changed in place has to look as if it were loaded.
     private func look(of view: UITextView) -> NSAttributedString {
         let look = NSMutableAttributedString(string: view.text)
-        view.textStorage.enumerateAttributes(in: NSRange(location: 0, length: view.textStorage.length)) { attributes, range, _ in
+        view.storage.enumerateAttributes(in: NSRange(location: 0, length: view.storage.length)) { attributes, range, _ in
             look.addAttributes(attributes.filter { [.font, .paragraphStyle, .foregroundColor, .kern].contains($0.key) }, range: range)
         }
         return look
@@ -434,7 +436,7 @@ final class MarkdownSourceEditorTests: XCTestCase {
 
     func testMarksAreDrawnAndNotInTheText() {
         load("one **two** three")
-        func color(at place: Int) -> UIColor? { view.textStorage.attribute(.foregroundColor, at: place, effectiveRange: nil) as? UIColor }
+        func color(at place: Int) -> UIColor? { view.storage.attribute(.foregroundColor, at: place, effectiveRange: nil) as? UIColor }
         let before = NSAttributedString(attributedString: view.textStorage)
         editor.setMarks([MarkdownMark(range: NSRange(location: 6, length: 3), textColor: .red, background: .green)])
         XCTAssertEqual(before, view.textStorage)
@@ -529,7 +531,7 @@ final class MarkdownSourceEditorTests: XCTestCase {
     private var around: [String]? {
         editor.layoutIfNeeded()
         guard mark.superview != nil, !mark.isHidden else { return nil }
-        let layout = editor.lexicalView.layoutManager, text = view.text as NSString, inset = view.textContainerInset.top
+        let layout = editor.lexicalView.layoutManager, text = view.text as NSString, inset = view.room.top
         var (above, below) = ("", "")
         layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) { rect, _, _, glyphs, stop in
             let words = text.substring(with: layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil))

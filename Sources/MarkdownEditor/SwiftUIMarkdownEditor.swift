@@ -1,9 +1,14 @@
+import Lexical
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - SwiftUI Wrapper
 
-/// A SwiftUI Markdown editor with a configurable keyboard command bar.
+/// A SwiftUI Markdown editor, on iPhone and iPad with a configurable keyboard command bar.
 @available(iOS 17.0, *)
 public struct MarkdownEditor: View {
     
@@ -22,7 +27,7 @@ public struct MarkdownEditor: View {
     public let isScrollEnabled: Bool
 
     /// Content insets applied to the text container
-    public let contentInsets: UIEdgeInsets
+    public let contentInsets: PlatformEdgeInsets
 
     /// Optional binding to track editing state
     @Binding private var isEditing: Bool
@@ -44,7 +49,7 @@ public struct MarkdownEditor: View {
         configuration: MarkdownEditorConfiguration = .default,
         placeholderText: String? = nil,
         isScrollEnabled: Bool = true,
-        contentInsets: UIEdgeInsets = .zero,
+        contentInsets: PlatformEdgeInsets = PlatformEdgeInsets(),
         isEditing: Binding<Bool> = .constant(false),
         blockLayout: MarkdownEditorLayout? = nil
     ) {
@@ -72,15 +77,15 @@ public struct MarkdownEditor: View {
     }
 }
 
-// MARK: - UIViewRepresentable Implementation
+// MARK: - Representable
 
 @available(iOS 17.0, *)
-private struct MarkdownEditorRepresentable: UIViewRepresentable {
+private struct MarkdownEditorRepresentable {
     @Binding var text: String
     let configuration: MarkdownEditorConfiguration
     let placeholderText: String?
     let isScrollEnabled: Bool
-    let contentInsets: UIEdgeInsets
+    let contentInsets: PlatformEdgeInsets
     @Binding var isEditing: Bool
     let blockLayout: MarkdownEditorLayout?
     
@@ -88,7 +93,7 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
         Coordinator(self)
     }
     
-    func makeUIView(context: Context) -> UIView {
+    func makeView(coordinator: Coordinator) -> PlatformView {
         if isScrollEnabled {
             // Use the wrapper with built-in scroll management
             let editor = MarkdownEditorView(
@@ -96,16 +101,16 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
                 blockLayout: blockLayout
             )
             editor.placeholderText = placeholderText
-            editor.delegate = context.coordinator
-            editor.accessibilityIdentifier = "markdown-editor"
-            editor.textView.accessibilityIdentifier = "markdown-editor-text-view"
+            editor.delegate = coordinator
+            editor.identify(as: "markdown-editor")
+            editor.textView.identify(as: "markdown-editor-text-view")
             
             // Store reference in coordinator
-            context.coordinator.editor = editor
+            coordinator.editor = editor
 
             // Apply content insets
-            if contentInsets != .zero {
-                editor.textView.textContainerInset = contentInsets
+            if !contentInsets.isZero {
+                editor.textView.room = contentInsets
             }
 
             // Load initial text (including empty text to trigger title mode)
@@ -120,16 +125,16 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
                 blockLayout: blockLayout
             )
             contentView.placeholderText = placeholderText
-            contentView.delegate = context.coordinator
-            contentView.accessibilityIdentifier = "markdown-editor"
-            contentView.textView.accessibilityIdentifier = "markdown-editor-text-view"
+            contentView.delegate = coordinator
+            contentView.identify(as: "markdown-editor")
+            contentView.textView.identify(as: "markdown-editor-text-view")
             
             // Store reference in coordinator
-            context.coordinator.contentView = contentView
+            coordinator.contentView = contentView
 
             // Apply content insets
-            if contentInsets != .zero {
-                contentView.textView.textContainerInset = contentInsets
+            if !contentInsets.isZero {
+                contentView.textView.room = contentInsets
             }
 
             // Load initial text (including empty text to trigger title mode)
@@ -140,20 +145,20 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
         }
     }
     
-    func updateUIView(_ uiView: UIView, context: Context) {
+    func update(_ view: PlatformView, coordinator: Coordinator) {
         // SwiftUI may hand this view new bindings (e.g. another document) while
         // keeping the coordinator; callbacks must write to the current ones.
-        context.coordinator.parent = self
+        coordinator.parent = self
 
         // Handle both MarkdownEditorView and MarkdownEditorContentView
-        if let editorView = uiView as? MarkdownEditorView {
+        if let editorView = view as? MarkdownEditorView {
             // Update placeholder if it changed
             if editorView.placeholderText != placeholderText {
                 editorView.placeholderText = placeholderText
             }
             
             // Avoid pushing external text while the editor is actively editing to prevent race conditions
-            if context.coordinator.isUpdatingFromEditor { return }
+            if coordinator.isUpdatingFromEditor { return }
             if editorView.textView.isFirstResponder || isEditing { return }
             
             // Update text if it changed externally
@@ -164,14 +169,14 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
                     _ = editorView.loadMarkdown(newDocument)
                 }
             }
-        } else if let contentView = uiView as? MarkdownEditorContentView {
+        } else if let contentView = view as? MarkdownEditorContentView {
             // Update placeholder if it changed
             if contentView.placeholderText != placeholderText {
                 contentView.placeholderText = placeholderText
             }
             
             // Avoid pushing external text while the editor is actively editing to prevent race conditions
-            if context.coordinator.isUpdatingFromEditor { return }
+            if coordinator.isUpdatingFromEditor { return }
             if contentView.textView.isFirstResponder || isEditing { return }
             
             // Update text if it changed externally
@@ -216,6 +221,18 @@ private struct MarkdownEditorRepresentable: UIViewRepresentable {
     }
 }
 
+#if canImport(UIKit)
+extension MarkdownEditorRepresentable: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { makeView(coordinator: context.coordinator) }
+    func updateUIView(_ view: UIView, context: Context) { update(view, coordinator: context.coordinator) }
+}
+#else
+extension MarkdownEditorRepresentable: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { makeView(coordinator: context.coordinator) }
+    func updateNSView(_ view: NSView, context: Context) { update(view, coordinator: context.coordinator) }
+}
+#endif
+
 // MARK: - Simple, Clean API
 
 @available(iOS 17.0, *)
@@ -225,7 +242,7 @@ public extension MarkdownEditor {
         text: Binding<String>,
         placeholderText: String? = nil,
         isScrollEnabled: Bool = true,
-        contentInsets: UIEdgeInsets = .zero,
+        contentInsets: PlatformEdgeInsets = PlatformEdgeInsets(),
         isEditing: Binding<Bool> = .constant(false),
         blockLayout: MarkdownEditorLayout? = nil,
         @ConfigurationBuilder configuration: () -> MarkdownEditorConfiguration

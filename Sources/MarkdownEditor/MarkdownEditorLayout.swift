@@ -1,7 +1,11 @@
 import Combine
 import Foundation
 import Lexical
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public struct MarkdownBlockGeometry: Equatable {
     public let id: MarkdownBlockID
@@ -110,7 +114,7 @@ public final class MarkdownEditorLayout: ObservableObject {
         }
         let baseHeight = max(0, currentGeometry.rect.height - previousPadding)
         let newPadding = minimumHeight.map { max(0, $0 - baseHeight) } ?? 0
-        let tolerance = 1 / max(lexicalView.traitCollection.displayScale, 1)
+        let tolerance = lexicalView.pixelLength
         guard abs(newPadding - previousPadding) >= tolerance else {
             return .success(())
         }

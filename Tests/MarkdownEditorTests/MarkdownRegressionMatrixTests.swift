@@ -483,10 +483,12 @@ final class MarkdownRegressionMatrixTests: MarkdownTestCase {
         }
     }
 
+    #if canImport(UIKit)
     func testMarkdownEditorUsesLexicalFontMetricCaretInsteadOfBlockCursorShim() throws {
         let textView = markdownEditor.textView as! TextView
         XCTAssertNil(textView.cursorDelegate)
     }
+    #endif
 
     func testNativeAutocorrectReplacementUsesUIKitRangeInsteadOfStaleLexicalSelection() throws {
         _ = markdownEditor.loadMarkdown(MarkdownDocument(content: """
@@ -501,7 +503,7 @@ final class MarkdownRegressionMatrixTests: MarkdownTestCase {
         let bodyRange = fullText.range(of: "here", options: [], range: NSRange(location: 0, length: fullText.length))
         XCTAssertNotEqual(bodyRange.location, NSNotFound)
 
-        markdownEditor.textView.textStorage.replaceCharacters(in: bodyRange, with: "hwre")
+        markdownEditor.textView.storage.replaceCharacters(in: bodyRange, with: "hwre")
 
         let exported = try XCTUnwrap(markdownEditor.exportMarkdown().value?.content)
         XCTAssertTrue(exported.contains("# Here's a title"))

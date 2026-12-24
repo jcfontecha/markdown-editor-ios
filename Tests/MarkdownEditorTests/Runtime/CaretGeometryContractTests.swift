@@ -1108,12 +1108,12 @@ final class CaretGeometryContractTests: MarkdownRuntimeTestCase {
 
             let before = currentCaretRect()
             let sampler = LayoutCaretSampler(textView: markdownEditor.textView)
-            let previousLayoutDelegate = markdownEditor.textView.layoutManager.delegate
-            markdownEditor.textView.layoutManager.delegate = sampler
+            let previousLayoutDelegate = markdownEditor.textView.layouter.delegate
+            markdownEditor.textView.layouter.delegate = sampler
 
             markdownEditor.textView.insertText("\n")
             let final = currentCaretRect()
-            markdownEditor.textView.layoutManager.delegate = previousLayoutDelegate
+            markdownEditor.textView.layouter.delegate = previousLayoutDelegate
 
             XCTAssertGreaterThan(final.midY, before.midY + 2, "\(testCase.name) should settle on the newly-created line")
             XCTAssertFalse(sampler.samples.isEmpty, "\(testCase.name) should exercise layout-time caret sampling")

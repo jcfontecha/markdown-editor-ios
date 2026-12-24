@@ -7,7 +7,7 @@ import PackageDescription
 let package = Package(
     name: "MarkdownEditor",
     platforms: [
-        .iOS(.v17)
+        .iOS(.v17), .macOS(.v14)
     ],
     products: [
         // Products define the executables and libraries a package produces, making them visible to other packages.
@@ -20,7 +20,7 @@ let package = Package(
         // while the fork depends on swift-markdown@main). Bump deliberately: tag the fork,
         // then update this SHA. For local two-repo iteration, drag ../lexical-ios into the
         // Xcode workspace as a local package override; this pin only governs fresh resolves.
-        .package(url: "https://github.com/jcfontecha/lexical-ios.git", revision: "d2543132e61473be921dddf47a028a1b25fa5fd3")
+        .package(url: "https://github.com/jcfontecha/lexical-ios.git", revision: "7d5214e82efa982baa04f0a19cf204b767e80cba")
     ],
     targets: [
         // Targets are the basic building blocks of a package, defining a module or a test suite.
@@ -28,10 +28,10 @@ let package = Package(
         .target(
             name: "MarkdownEditor",
             dependencies: [
-                .product(name: "Lexical", package: "lexical-ios", condition: .when(platforms: [.iOS])),
-                .product(name: "LexicalListPlugin", package: "lexical-ios", condition: .when(platforms: [.iOS])),
-                .product(name: "LexicalLinkPlugin", package: "lexical-ios", condition: .when(platforms: [.iOS])),
-                .product(name: "LexicalMarkdown", package: "lexical-ios", condition: .when(platforms: [.iOS]))
+                .product(name: "Lexical", package: "lexical-ios"),
+                .product(name: "LexicalListPlugin", package: "lexical-ios"),
+                .product(name: "LexicalLinkPlugin", package: "lexical-ios"),
+                .product(name: "LexicalMarkdown", package: "lexical-ios")
             ]
         ),
         .testTarget(

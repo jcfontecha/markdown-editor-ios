@@ -1,4 +1,6 @@
+#if canImport(UIKit)
 import UIKit
+#endif
 import SwiftUI
 
 // MARK: - Command Bar Content API
@@ -29,7 +31,7 @@ public struct CommandBarGroup {
     }
 }
 
-/// The full command bar layout, composed of groups.
+/// The full command bar layout, composed of groups. It stands over the keyboard of an iPhone or iPad; a Mac has menus for it.
 public struct CommandBarContent {
     public let groups: [CommandBarGroup]
 
@@ -86,6 +88,7 @@ public struct CommandBarContentBuilder {
     public static func buildExpression(_ group: CommandBarGroup) -> [CommandBarGroup] { [group] }
 }
 
+#if canImport(UIKit)
 // MARK: - Layout Constants
 
 private enum CommandBarLayout {
@@ -585,3 +588,4 @@ final class MarkdownCommandBarInputView: UIInputView {
         addInteraction(interaction)
     }
 }
+#endif

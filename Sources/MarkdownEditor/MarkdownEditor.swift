@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import Lexical
 import LexicalMarkdown
 import LexicalListPlugin
@@ -29,7 +33,7 @@ private extension HeadingTagType {
 
 // MARK: - Content Editor (No Scroll Management)
 
-public final class MarkdownEditorContentView: UIView {
+public final class MarkdownEditorContentView: PlatformView {
     
     // MARK: - Public Properties
     
@@ -47,14 +51,18 @@ public final class MarkdownEditorContentView: UIView {
     public var isScrollEnabled = false {
         didSet {
             guard isScrollEnabled != oldValue else { return }
+            #if canImport(UIKit)
             textView.isScrollEnabled = isScrollEnabled
+            #else
+            lexicalView.isScrollEnabled = isScrollEnabled
+            #endif
             invalidateIntrinsicContentSize()
             setNeedsLayout()
         }
     }
     
     /// Access to the underlying text view for setting inputAccessoryView
-    public var textView: UITextView {
+    public var textView: PlatformTextView {
         return lexicalView.textView
     }
 
@@ -73,6 +81,7 @@ public final class MarkdownEditorContentView: UIView {
         bridge.structuredExportCount
     }
     
+    #if canImport(UIKit)
     /// Input accessory view for this editor
     public override var inputAccessoryView: UIView? {
         get {
@@ -85,6 +94,7 @@ public final class MarkdownEditorContentView: UIView {
         set { textView.inputAccessoryView = newValue }
     }
     private var isAskedForAccessory = false
+    #endif
     
     // MARK: - Private Properties
     
@@ -92,7 +102,6 @@ public final class MarkdownEditorContentView: UIView {
     let configuration: MarkdownEditorConfiguration
     private let logger: MarkdownCommandLogger
     private weak var controller: AnyObject?
-    private var cursorDelegate: MarkdownCursorDelegate?
     
     // Lexical-facing operations bridge
     private let bridge: MarkdownLexicalBridge
@@ -211,10 +220,9 @@ public final class MarkdownEditorContentView: UIView {
         syncNativeSelectionToLexicalSelection()
         lastHistoryMarkdown = exportMarkdownForHistory()
         
-        // Set up cursor customization
-        setupCursorCustomization()
-        
+        #if canImport(UIKit)
         setupCommandBar()
+        #endif
         setupEditorListeners()
     }
     
@@ -236,21 +244,29 @@ public final class MarkdownEditorContentView: UIView {
     
     // MARK: - Layout Override
     
-    public override var intrinsicContentSize: CGSize {
-        guard !isScrollEnabled else { return CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
+    #if canImport(UIKit)
+    public override var intrinsicContentSize: CGSize { contentSizeThatFits }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        followContentSize()
+    }
+    #endif
+
+    var contentSizeThatFits: CGSize {
+        guard !isScrollEnabled else { return CGSize(width: PlatformView.noIntrinsicMetric, height: PlatformView.noIntrinsicMetric) }
         // When scrolling is disabled, we need to calculate the actual text size
         let textView = lexicalView.textView
         
         // Get the size that fits the text content
-        let width = bounds.width > 0 ? bounds.width : UIView.noIntrinsicMetric
+        let width = bounds.width > 0 ? bounds.width : PlatformView.noIntrinsicMetric
         let sizeThatFits = textView.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
         
         // Ensure minimum height for interaction
         return CGSize(width: width, height: max(sizeThatFits.height, 100))
     }
     
-    public override func layoutSubviews() {
-        super.layoutSubviews()
+    func followContentSize() {
         guard !isScrollEnabled else { return }
         
         // Calculate the actual size needed for the text
@@ -548,7 +564,7 @@ public final class MarkdownEditorContentView: UIView {
     public func undo() {
         preserveEnclosingScrollPosition { [weak self] in
             guard let self else { return }
-            let before = self.textView.textStorage.string
+            let before = self.textView.storage.string
             let handled = self.performUndo()
             if self.source != nil, handled { self.placeCaret(changedFrom: before) }
             MarkdownLogger.editor("Undo handled=\(handled)", level: .debug, config: configuration.logging)
@@ -558,7 +574,7 @@ public final class MarkdownEditorContentView: UIView {
     public func redo() {
         preserveEnclosingScrollPosition { [weak self] in
             guard let self else { return }
-            let before = self.textView.textStorage.string
+            let before = self.textView.storage.string
             let handled = self.performRedo()
             if self.source != nil, handled { self.placeCaret(changedFrom: before) }
             MarkdownLogger.editor("Redo handled=\(handled)", level: .debug, config: configuration.logging)
@@ -607,8 +623,9 @@ public final class MarkdownEditorContentView: UIView {
         }
     }
 
+    #if canImport(UIKit)
     private func enclosingScrollView() -> UIScrollView? {
-        var node: UIView? = superview
+        var node: PlatformView? = superview
         while let view = node {
             if let scrollView = view as? UIScrollView {
                 return scrollView
@@ -644,12 +661,20 @@ public final class MarkdownEditorContentView: UIView {
             }
         }
     }
+    #else
+    /// A scroll view on the Mac stays where it is by itself.
+    private func preserveEnclosingScrollPosition(_ action: @escaping () -> Void) { action() }
+    #endif
     
     // MARK: - Private Methods
     
     private func setupContentView() {
         // Disable text view scrolling - parent will handle scrolling
+        #if canImport(UIKit)
         lexicalView.textView.isScrollEnabled = false
+        #else
+        lexicalView.isScrollEnabled = false
+        #endif
         
         addSubview(lexicalView)
         lexicalView.translatesAutoresizingMaskIntoConstraints = false
@@ -662,15 +687,13 @@ public final class MarkdownEditorContentView: UIView {
         
         // Apply background color from theme
         let backgroundColor = configuration.theme.colors.backgroundColor
+        #if canImport(UIKit)
         self.backgroundColor = backgroundColor
         lexicalView.backgroundColor = backgroundColor
         lexicalView.textView.backgroundColor = backgroundColor
-    }
-    
-    private func setupCursorCustomization() {
-        let textView = lexicalView.textView as TextView
-        textView.cursorDelegate = nil
-        cursorDelegate = nil
+        #else
+        lexicalView.textViewBackgroundColor = backgroundColor
+        #endif
     }
     
     private func setupEditorListeners() {
@@ -715,8 +738,10 @@ public final class MarkdownEditorContentView: UIView {
         // Register domain command handlers for keyboard events
         registerDomainCommandHandlers()
         
+        #if canImport(UIKit)
         // Set up keyboard notification observers
         setupKeyboardNotifications()
+        #endif
     }
 
     private func recordHistoryIfNeeded(
@@ -937,9 +962,9 @@ public final class MarkdownEditorContentView: UIView {
         let pasteHandler = lexicalView.editor.registerCommand(
             type: .paste,
             listener: { [weak self] payload in
-                guard let self, let pasteboard = payload as? UIPasteboard else { return false }
+                guard let self, let pasteboard = payload as? PlatformPasteboard else { return false }
                 if self.source != nil { return self.pasteInSource(pasteboard) }
-                guard let text = pasteboard.string else { return false }
+                guard let text = pasteboard.text else { return false }
 
                 let beforeSnapshot = logger.createSnapshot(from: self.lexicalView.editor)
                 return self.handleMarkdownPasteIfNeeded(text, beforeSnapshot: beforeSnapshot)
@@ -1127,7 +1152,7 @@ public final class MarkdownEditorContentView: UIView {
     func syncUIKitTypingAttributesFromCaret() {
         let textView = lexicalView.textView
         // The storage itself: `attributedText` copies the whole page.
-        let text: NSAttributedString = textView.textStorage
+        let text: NSAttributedString = textView.storage
         guard text.length > 0 else { return }
 
         let location = caretAttributeLocation(for: textView.selectedRange.location, text: text.string as NSString)
@@ -1331,7 +1356,7 @@ public final class MarkdownEditorContentView: UIView {
 
         let typing = describeAttributes(textView.typingAttributes)
 
-        let attributedText = textView.attributedText ?? NSAttributedString(string: "")
+        let attributedText = lexicalView.attributedText
         guard attributedText.length > 0 else {
             return (typing: typing, caret: "<empty>")
         }
@@ -1344,15 +1369,19 @@ public final class MarkdownEditorContentView: UIView {
     private func describeAttributes(_ attrs: [NSAttributedString.Key: Any]) -> String {
         var parts: [String] = []
 
-        if let font = attrs[.font] as? UIFont {
+        if let font = attrs[.font] as? PlatformFont {
             var flags: [String] = []
             let traits = font.fontDescriptor.symbolicTraits
-            if traits.contains(.traitBold) { flags.append("bold") }
-            if traits.contains(.traitItalic) { flags.append("italic") }
+            if traits.contains(.platformBold) { flags.append("bold") }
+            if traits.contains(.platformItalic) { flags.append("italic") }
             parts.append("font=\(font.fontName) \(String(format: "%.1f", font.pointSize))\(flags.isEmpty ? "" : " [\(flags.joined(separator: ","))]")")
         }
 
-        if let color = attrs[.foregroundColor] as? UIColor {
+        if let color = attrs[.foregroundColor] as? PlatformColor {
+            #if !canImport(UIKit)
+            // The colors of the system have no parts until they are looked up.
+            guard let color = color.usingColorSpace(.sRGB) else { return parts.joined(separator: " ") }
+            #endif
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             color.getRed(&r, green: &g, blue: &b, alpha: &a)
             parts.append(String(format: "fg=rgba(%.3f,%.3f,%.3f,%.3f)", r, g, b, a))
@@ -1645,6 +1674,7 @@ public final class MarkdownEditorContentView: UIView {
         try? setSelection(RangeSelection(anchor: p, focus: p, format: source == nil ? TextFormat() : selection.format))
     }
 
+    #if canImport(UIKit)
     private func setupKeyboardNotifications() {
         NotificationCenter.default.addObserver(
             self,
@@ -1668,8 +1698,9 @@ public final class MarkdownEditorContentView: UIView {
     @objc private func keyboardWillHide(_ notification: Notification) {
         updateEditingState(false)
     }
+    #endif
     
-    private func updateEditingState(_ editing: Bool) {
+    func updateEditingState(_ editing: Bool) {
         guard isEditing != editing else { return }
         isEditing = editing
         delegate?.markdownEditor(self, didChangeEditingState: isEditing)
@@ -1743,7 +1774,7 @@ public final class MarkdownEditorContentView: UIView {
         // Configure typography with line spacing and paragraph spacing (BEFORE and AFTER blocks)
         let typography = markdownTheme.typography, spacing = markdownTheme.spacing
         /// What the blocks have in common: their letters, and the lines those stand in.
-        func block(_ font: UIFont, lineHeight: CGFloat?, after: CGFloat, before: CGFloat? = nil) -> [NSAttributedString.Key: Any] {
+        func block(_ font: PlatformFont, lineHeight: CGFloat?, after: CGFloat, before: CGFloat? = nil) -> [NSAttributedString.Key: Any] {
             var attributes: [NSAttributedString.Key: Any] = [
                 .font: font,
                 .foregroundColor: markdownTheme.colors.text,
@@ -1827,6 +1858,7 @@ public final class MarkdownEditorContentView: UIView {
         return plugins
     }
     
+    #if canImport(UIKit)
     private func setupCommandBar() {
         guard !configuration.commandBar.groups.isEmpty else {
             textView.inputAccessoryView = nil
@@ -1848,6 +1880,7 @@ public final class MarkdownEditorContentView: UIView {
     internal var commandBarAccessoryView: MarkdownCommandBarInputView? {
         textView.inputAccessoryView as? MarkdownCommandBarInputView
     }
+    #endif
     
     func updatePlaceholder() {
         // Apply placeholder to Lexical if available
@@ -1894,7 +1927,7 @@ public final class MarkdownEditorContentView: UIView {
             return true
         }()
         
-        let font: UIFont
+        let font: PlatformFont
         if case .heading(let level) = emptyBlockType {
             switch level {
             case .h1: font = configuration.theme.typography.h1
@@ -2387,7 +2420,7 @@ extension MarkdownEditorContentView: MarkdownStreamingEditing, MarkdownStreaming
 
 // MARK: - Primary Editor Interface
 
-public final class MarkdownEditorView: UIView {
+public final class MarkdownEditorView: PlatformView {
     
     // MARK: - Public Properties
     
@@ -2404,7 +2437,7 @@ public final class MarkdownEditorView: UIView {
     }
     
     /// Access to the underlying text view for setting inputAccessoryView
-    public var textView: UITextView {
+    public var textView: PlatformTextView {
         return contentView.textView
     }
 
@@ -2421,19 +2454,23 @@ public final class MarkdownEditorView: UIView {
         contentView.structuredExportCountForTesting
     }
     
+    #if canImport(UIKit)
     /// Input accessory view for this editor
     public override var inputAccessoryView: UIView? {
         get { return contentView.inputAccessoryView }
         set { contentView.inputAccessoryView = newValue }
     }
+    #endif
     
     // MARK: - Private Properties
     
-    private let contentView: MarkdownEditorContentView
-    private let scrollView: UIScrollView
+    let contentView: MarkdownEditorContentView
     private let configuration: MarkdownEditorConfiguration
+    #if canImport(UIKit)
+    private let scrollView = UIScrollView()
     private var accessoryCoordinator: MarkdownAccessoryCoordinator?
     private var hasNormalizedInitialContentOffset = false
+    #endif
     
     // MARK: - Initialization
     
@@ -2451,10 +2488,10 @@ public final class MarkdownEditorView: UIView {
             blockLayout: blockLayout
         )
         self.blockLayout = self.contentView.blockLayout
-        self.scrollView = UIScrollView()
         
         super.init(frame: .zero)
         setupScrollView()
+        #if canImport(UIKit)
         contentView.configureAccessoryTracking(scrollView: scrollView)
         if let commandBarAccessoryView = contentView.commandBarAccessoryView {
             accessoryCoordinator = MarkdownAccessoryCoordinator(
@@ -2464,6 +2501,7 @@ public final class MarkdownEditorView: UIView {
                 accessoryView: commandBarAccessoryView
             )
         }
+        #endif
     }
     
     @available(*, unavailable)
@@ -2512,11 +2550,13 @@ public final class MarkdownEditorView: UIView {
         return contentView.getCurrentBlockType()
     }
 
+    #if canImport(UIKit)
     public override func layoutSubviews() {
         super.layoutSubviews()
         accessoryCoordinator?.refreshInsets()
         normalizeInitialContentOffsetIfNeeded()
     }
+    #endif
 
     // MARK: - Undo/Redo
 
@@ -2530,6 +2570,7 @@ public final class MarkdownEditorView: UIView {
     
     // MARK: - Private Methods
     
+    #if canImport(UIKit)
     private func setupScrollView() {
         // Configure scroll view
         scrollView.backgroundColor = configuration.theme.colors.backgroundColor
@@ -2584,6 +2625,7 @@ public final class MarkdownEditorView: UIView {
         scrollView.setContentOffset(CGPoint(x: 0, y: minY), animated: false)
         hasNormalizedInitialContentOffset = true
     }
+    #endif
     
     // MARK: - Controller Binding
     
@@ -2618,7 +2660,7 @@ extension MarkdownEditorView: MarkdownStreamingAppending {
 // MARK: - Editor Interface Protocol
 
 public protocol MarkdownEditorInterface: AnyObject {
-    var textView: UITextView { get }
+    var textView: PlatformTextView { get }
     func loadMarkdown(_ document: MarkdownDocument) -> MarkdownEditorResult<Void>
     func loadBlocks(_ document: MarkdownBlockDocument) -> MarkdownEditorResult<Void>
     func exportMarkdown() -> MarkdownEditorResult<MarkdownDocument>
@@ -2649,7 +2691,7 @@ public protocol MarkdownEditorDelegate: AnyObject {
     func markdownEditorDidEndEditing(_ editor: any MarkdownEditorInterface)
     /// The menu over selected text, or at the caret. Nil for the one the system suggests.
     /// - Parameter range: In the text view.
-    func markdownEditor(_ editor: any MarkdownEditorInterface, menuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
+    func markdownEditor(_ editor: any MarkdownEditorInterface, menuForTextIn range: NSRange, suggestedActions: [PlatformMenuElement]) -> PlatformMenu?
 }
 
 // Provide default implementations
@@ -2662,7 +2704,7 @@ public extension MarkdownEditorDelegate {
     func markdownEditorDidChangeSelection(_ editor: any MarkdownEditorInterface) {}
     func markdownEditorDidBeginEditing(_ editor: any MarkdownEditorInterface) {}
     func markdownEditorDidEndEditing(_ editor: any MarkdownEditorInterface) {}
-    func markdownEditor(_ editor: any MarkdownEditorInterface, menuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
+    func markdownEditor(_ editor: any MarkdownEditorInterface, menuForTextIn range: NSRange, suggestedActions: [PlatformMenuElement]) -> PlatformMenu? { nil }
 }
 
 // MARK: - Keystroke Logging Support

@@ -30,8 +30,8 @@ final class MarkdownEditorLayoutTests: MarkdownTestCase {
     private func settleLayout() {
         markdownEditor.setNeedsLayout()
         markdownEditor.layoutIfNeeded()
-        markdownEditor.textView.layoutManager.ensureLayout(
-            for: markdownEditor.textView.textContainer
+        markdownEditor.textView.layouter.ensureLayout(
+            for: markdownEditor.textView.container
         )
         markdownEditor.blockLayout.refreshForTesting()
     }

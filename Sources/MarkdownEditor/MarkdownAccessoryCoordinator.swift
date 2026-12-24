@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 
 final class MarkdownAccessoryCoordinator: NSObject {
@@ -192,3 +193,4 @@ final class MarkdownAccessoryCoordinator: NSObject {
         applyCurrentInsets(animated: false)
     }
 }
+#endif
