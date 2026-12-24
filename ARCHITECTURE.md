@@ -45,7 +45,7 @@ With `EditorBehavior.SourceFormatting.preserved` the importer and exporter above
 - `MarkdownSource` — reads Markdown into rows, one per line, and writes rows back. A row keeps what it was read from (its indent, marker and the place of every mark), so an unedited row is written exactly as it came. No Lexical in it.
 - `MarkdownPage` — what Return, Backspace, Tab and the list and heading commands do to rows. No Lexical in it.
 - `MarkdownSourceDocument` — rows ↔ the root's children, one block node per row. It remembers the row behind every node key, and more than one per key, so undo brings back the bytes along with the nodes. `replace` aligns the old rows with the new ones and touches only the nodes that differ.
-- `MarkdownSourceEditing` — the view's side: typing, paste, `updateMarkdown`, `setMarks`, and the mapping between places in the Markdown and in the text view.
+- `MarkdownSourceEditing` — the view's side: typing, paste, `updateMarkdown`, `setMarks`, `setGaps`, and the mapping between places in the Markdown and in the text view.
 
 Rows that aren't Markdown of an enabled feature are plain text and never escaped, so reading and writing always agree on what they mean.
 

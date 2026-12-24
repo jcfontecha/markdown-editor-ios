@@ -24,6 +24,23 @@ public struct MarkdownMark {
     }
 }
 
+/// Room kept open below a paragraph, with a view over it that stands for something on its way there.
+///
+/// Nothing of it is in the text: not in what is exported or copied, and not in the undo history. It moves with its paragraph as the
+/// text changes. While the paragraph is deleted there is no gap, and there is again when an undo brings it back.
+public struct MarkdownGap {
+    /// In UTF-16 of the exported Markdown: anywhere in the paragraph, or in the line breaks after it.
+    public let place: Int
+    public let height: CGFloat
+    /// Gets the width of the text and the height of the gap, and the touches there. VoiceOver reads its `accessibilityLabel` where it
+    /// stands on the page.
+    public let view: UIView
+
+    public init(after place: Int, height: CGFloat, view: UIView) {
+        (self.place, self.height, self.view) = (place, height, view)
+    }
+}
+
 extension MarkdownEditorContentView {
     /// Changes the page to what this says, where it is different: what isn't stays as it is, the caret and the place it is scrolled
     /// to included.
@@ -48,6 +65,7 @@ extension MarkdownEditorContentView {
                 let identity = MarkdownBlockIdentity.captureRoot()
                 let now = try source.replace(old, with: new, isRead: true)
                 try MarkdownBlockIdentity.reconcileRoot(from: identity, mode: .inheritReplacements)
+                followGaps(from: old)
                 guard let selection else { return }
                 func moved(_ spot: MarkdownPage.Spot) -> MarkdownPage.Spot {
                     guard let row = now[spot.row] else {
@@ -87,6 +105,40 @@ extension MarkdownEditorContentView {
             if let color = mark.background { attributes[.markdownMark] = color }
             return ranges.map { RenderingAttributes(range: $0, attributes: attributes) }
         })
+    }
+
+    /// Keeps gaps open below paragraphs, instead of any before. Several below one paragraph stand in the order given. Only with
+    /// `SourceFormatting.preserved`.
+    ///
+    /// A gap needs a new place only when it is to stand below another paragraph, and setting the same ones again changes nothing.
+    public func setGaps(_ gaps: [MarkdownGap]) {
+        guard let source, let keys = try? source.read(lexicalView.editor, { source.keys(at: gaps.map(\.place), in: $0) }) else { return }
+        self.gaps = zip(gaps, keys).map { ($0, [$1]) }
+        showGaps()
+        // The page is higher or lower now.
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+    }
+
+    func showGaps() {
+        lexicalView.setParagraphSpaces(gaps.map { gap, keys in
+            let key = keys.last { lexicalView.editor.characterRange(forNodeKey: $0) != nil } ?? keys[keys.count - 1]
+            return ParagraphSpace(key: key, height: gap.height, view: gap.view)
+        })
+    }
+
+    /// A paragraph that becomes a list item or a heading is another node after it, and an undo brings back the one before.
+    private func followGaps(from old: [MarkdownSourceDocument.Line]) {
+        guard !gaps.isEmpty, let source else { return }
+        let before = old.map(\.key), now = source.lines().map(\.key)
+        let start = zip(before, now).prefix { $0 == $1 }.count
+        let end = zip(before.dropFirst(start).reversed(), now.dropFirst(start).reversed()).prefix { $0 == $1 }.count
+        for index in gaps.indices {
+            guard let line = before.lastIndex(where: gaps[index].keys.contains), !now.contains(before[line]) else { continue }
+            let place = now.count - (before.count - line)
+            guard (start..<now.count - end).contains(place), !before.contains(now[place]) else { continue }
+            gaps[index].keys.append(now[place])
+        }
     }
 
     internal var renderingAttributesForTesting: [RenderingAttributes] { lexicalView.renderingAttributes }
@@ -132,6 +184,7 @@ extension MarkdownEditorContentView {
                 try source.replace(lines, with: MarkdownSource(head: now.head, rows: page.rows))
                 try source.select(page.anchor, page.focus, in: source.lines(), format: isPlain ? TextFormat() : page.look.map(TextFormat.init) ?? format)
                 try MarkdownBlockIdentity.reconcileRoot(from: identity, mode: .inheritReplacements)
+                followGaps(from: lines)
             }
         } catch {
             historyStep = nil

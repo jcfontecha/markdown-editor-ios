@@ -506,7 +506,165 @@ final class MarkdownSourceEditorTests: XCTestCase {
         editor.layoutIfNeeded()
         XCTAssertEqual(view.bounds.height, 800)
         XCTAssertGreaterThan(view.contentSize.height, 1_500)
+        view.scrollRangeToVisible(NSRange(location: view.text.utf16.count, length: 0))
+        editor.layoutIfNeeded()
+        let height = view.contentSize.height
+        open(after: "line 79")
+        XCTAssertEqual(view.contentSize.height, height + 40, accuracy: 1, "a gap at the end can be scrolled to")
         XCTAssertEqual(editor.intrinsicContentSize.height, UIView.noIntrinsicMetric)
+    }
+
+    // MARK: - Gaps
+
+    private let mark = UIView()
+
+    /// Keeps a gap open after the line with these words.
+    private func open(after words: String, height: CGFloat = 40) {
+        let place = (markdown as NSString).range(of: words).upperBound
+        editor.setGaps([MarkdownGap(after: place, height: height, view: mark)])
+        editor.layoutIfNeeded()
+    }
+
+    /// The first words of the lines above and below the gap, or nil when it is closed.
+    private var around: [String]? {
+        editor.layoutIfNeeded()
+        guard mark.superview != nil, !mark.isHidden else { return nil }
+        let layout = editor.lexicalView.layoutManager, text = view.text as NSString, inset = view.textContainerInset.top
+        var (above, below) = ("", "")
+        layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) { rect, _, _, glyphs, stop in
+            let words = text.substring(with: layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil))
+                .replacingOccurrences(of: "\u{200B}", with: "").trimmingCharacters(in: .newlines)
+            if rect.maxY + inset <= self.mark.frame.maxY + 0.5 { above = words } else {
+                XCTAssertGreaterThanOrEqual(rect.minY + inset, self.mark.frame.maxY - 0.5, "nothing is under the gap")
+                below = words
+                stop.pointee = true
+            }
+        }
+        return [above, below]
+    }
+
+    func testAGapIsNeverInTheText() {
+        let page = "one\n\n**two** words\n\n- three"
+        load(page, caretAfter: "one")
+        type("!")
+        let (text, undo) = (view.text, editor.undoStack.count)
+        let caret = view.caretRect(for: view.selectedTextRange!.start)
+        open(after: "words")
+        XCTAssertEqual(around, ["two words", "three"])
+        XCTAssertEqual(view.text, text)
+        XCTAssertEqual(markdown, "one!\n\n**two** words\n\n- three")
+        XCTAssertEqual(editor.undoStack.count, undo)
+        XCTAssertEqual(view.caretRect(for: view.selectedTextRange!.start), caret)
+        let pasteboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        view.selectedRange = NSRange(location: 0, length: view.text.utf16.count)
+        editor.lexicalView.editor.dispatchCommand(type: .copy, payload: pasteboard)
+        XCTAssertEqual(pasteboard.string, "one!\n\ntwo words\n\n- three")
+
+        editor.undo()
+        XCTAssertEqual(markdown, page)
+        XCTAssertEqual(around, ["two words", "three"])
+        editor.setGaps([])
+        editor.layoutIfNeeded()
+        XCTAssertNil(around)
+    }
+
+    func testAGapStandsAfterTheParagraphOfItsPlace() {
+        let page = "# One\n\n\ntwo\nthree\n- four\n- five"
+        load(page)
+        let places = ["# O": "One", "# One": "One", "# One\n\n": "One", "# One\n\n\n": "two", "# One\n\n\ntwo": "two", "# One\n\n\ntwo\n": "three",
+                      "# One\n\n\ntwo\nthree\n- four": "four", page: "five", page + page: "five"]
+        for (before, above) in places {
+            editor.setGaps([MarkdownGap(after: before.utf16.count, height: 40, view: mark)])
+            XCTAssertEqual(around?.first, above, before)
+        }
+        load("")
+        editor.setGaps([MarkdownGap(after: 0, height: 40, view: mark)])
+        XCTAssertEqual(around, ["", ""])
+    }
+
+    func testAGapStaysWithItsParagraph() {
+        load("one\n\ntwo\n\nthree", caretAfter: "one")
+        open(after: "two")
+        type("\nnew\n- item\n\n")
+        XCTAssertEqual(around, ["two", "three"])
+        select("two", isCaret: true)
+        type(" and more")
+        XCTAssertEqual(around, ["two and more", "three"])
+        type("\nafter")
+        XCTAssertEqual(around, ["two and more", "after"])
+        for _ in 0..<6 { view.deleteBackward() }
+        XCTAssertEqual(around, ["two and more", "three"])
+        select("three")
+        view.selectedRange.length = 0
+        view.deleteBackward()
+        XCTAssertEqual(around, ["two and morethree", ""])
+        type(String(repeating: " many words", count: 12))
+        XCTAssertEqual(around?.last, "")
+        XCTAssertTrue(shown.hasSuffix(around?.first?.trimmingCharacters(in: .whitespaces) ?? "none"))
+    }
+
+    func testAGapStaysWhenItsParagraphBecomesAnotherKindOfBlock() {
+        load("one\n\ntwo\n\nthree")
+        open(after: "two")
+        select("two")
+        view.selectedRange.length = 0
+        type("- ")
+        XCTAssertEqual(markdown, "one\n\n- two\n\nthree")
+        XCTAssertEqual(around, ["two", "three"])
+        editor.undo()
+        XCTAssertEqual(around, ["- two", "three"], "the letters as they were typed")
+        editor.redo()
+        XCTAssertEqual(around, ["two", "three"])
+        XCTAssertTrue(editor.updateMarkdown("one\n\n## two\n\nthree"))
+        XCTAssertEqual(around, ["two", "three"])
+        view.selectedRange = NSRange(location: 0, length: view.text.utf16.count)
+        XCTAssertTrue(editor.setBlockTypeInSource(.unorderedList))
+        XCTAssertEqual(markdown.components(separatedBy: "- ").count, 4)
+        XCTAssertEqual(around, ["two", "three"])
+    }
+
+    func testAGapIsClosedWhileItsParagraphIsDeleted() {
+        load("one\n\ntwo\n\nthree")
+        open(after: "two")
+        let range = (view.text as NSString).range(of: "two\n")
+        view.selectedRange = range
+        view.deleteBackward()
+        XCTAssertEqual(shown, "one\nthree")
+        let isThere = around != nil
+        editor.undo()
+        XCTAssertEqual(shown, "one\ntwo\nthree")
+        XCTAssertEqual(around, ["two", "three"])
+        XCTAssertTrue(editor.updateMarkdown("one\n\nthree"))
+        XCTAssertNil(around)
+        XCTAssertFalse(isThere)
+    }
+
+    /// Words that were on their way take the place of the gap, as one step back.
+    func testWordsArriveWhereTheGapWas() {
+        load("one\n\ntwo\n\nthree", caretAfter: "three")
+        type("!")
+        open(after: "two")
+        XCTAssertTrue(editor.updateMarkdown("one\n\ntwo\n\nspoken words\n\nthree!", isUndoable: true))
+        XCTAssertEqual(around, ["two", "spoken words"])
+        editor.setGaps([])
+        XCTAssertNil(around)
+        XCTAssertEqual(caret, "three!|")
+        editor.undo()
+        XCTAssertEqual(markdown, "one\n\ntwo\n\nthree!")
+        XCTAssertNil(around)
+    }
+
+    func testAnEditorAsHighAsItsTextGrowsWithAGap() {
+        editor.isScrollEnabled = false
+        load((0..<8).map { "line \($0)" }.joined(separator: "\n\n"))
+        let height = editor.intrinsicContentSize.height
+        for words in ["line 3", "line 7"] {
+            open(after: words)
+            XCTAssertEqual(editor.intrinsicContentSize.height, height + 40, accuracy: 1, words)
+        }
+        editor.setGaps([])
+        XCTAssertEqual(editor.intrinsicContentSize.height, height, accuracy: 1)
     }
 
     // MARK: - Size
@@ -527,5 +685,7 @@ final class MarkdownSourceEditorTests: XCTestCase {
         median("update") { XCTAssertTrue(editor.updateMarkdown(markdown + "!")) }
         median("export") { _ = markdown }
         median("marks") { editor.setMarks([MarkdownMark(range: NSRange(location: 5_000, length: 300), textColor: .red)]) }
+        open(after: "Paragraph 60")
+        median("letter with a gap") { view.insertText("x") }
     }
 }

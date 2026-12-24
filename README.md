@@ -251,6 +251,10 @@ editor.updateMarkdown(newMarkdown, isUndoable: true)
 // Colours parts of the text without touching the document or its history.
 editor.setMarks([MarkdownMark(range: NSRange(location: 0, length: 5), background: .systemYellow)])
 
+// Keeps room open below a paragraph with a view of yours over it, for something that is on its way there. It is never
+// in the document, its history or what is copied, and it moves with the paragraph as people type.
+editor.setGaps([MarkdownGap(after: place, height: 32, view: waiting)])
+
 // Where ranges of the Markdown are in the text view.
 let shown = editor.textRanges(ofMarkdown: [range])
 ```

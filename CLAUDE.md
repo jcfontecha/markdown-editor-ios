@@ -95,7 +95,7 @@ Sources/MarkdownEditor/
 ├── MarkdownSource.swift              # Markdown ↔ rows that keep how they were written (SourceFormatting.preserved)
 ├── MarkdownPage.swift                # Editing rules over those rows
 ├── MarkdownSourceDocument.swift      # Rows ↔ Lexical nodes
-├── MarkdownSourceEditing.swift       # updateMarkdown, marks, typing and paste over preserved source
+├── MarkdownSourceEditing.swift       # updateMarkdown, marks, gaps, typing and paste over preserved source
 ├── MarkdownEditorEvents.swift        # Focus, selection, edit menu and system undo
 ├── StreamingReplacementEditing.swift # Streaming session API + fuzzy matching
 ├── StreamingTextSmoother.swift       # Streaming display pacing
